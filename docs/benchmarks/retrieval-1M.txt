@@ -1,0 +1,37 @@
+Target 1,048,430 tokens, 95,294 records.
+32,768 of 1,048,425 in 6.0 s
+65,536 of 1,048,425 in 13.6 s
+98,304 of 1,048,425 in 22.9 s
+131,072 of 1,048,425 in 34.8 s
+163,840 of 1,048,425 in 49.1 s
+196,608 of 1,048,425 in 64.0 s
+229,376 of 1,048,425 in 80.9 s
+262,144 of 1,048,425 in 99.6 s
+294,912 of 1,048,425 in 119.5 s
+327,680 of 1,048,425 in 140.5 s
+360,448 of 1,048,425 in 162.7 s
+393,216 of 1,048,425 in 186.1 s
+425,984 of 1,048,425 in 210.7 s
+458,752 of 1,048,425 in 236.3 s
+491,520 of 1,048,425 in 263.1 s
+524,288 of 1,048,425 in 291.1 s
+557,056 of 1,048,425 in 320.2 s
+589,824 of 1,048,425 in 350.6 s
+622,592 of 1,048,425 in 382.1 s
+655,360 of 1,048,425 in 414.7 s
+688,128 of 1,048,425 in 448.4 s
+720,896 of 1,048,425 in 483.5 s
+753,664 of 1,048,425 in 519.7 s
+786,432 of 1,048,425 in 556.9 s
+819,200 of 1,048,425 in 595.5 s
+851,968 of 1,048,425 in 635.1 s
+884,736 of 1,048,425 in 675.8 s
+917,504 of 1,048,425 in 717.6 s
+950,272 of 1,048,425 in 760.6 s
+983,040 of 1,048,425 in 804.6 s
+1,015,808 of 1,048,425 in 850.2 s
+1048425 'marigold' {'queue_ms': 0.0019309999999999998, 'load_ms': 0.0, 'first_token_ms': 896679.6996830001, 'first_text_ms': 896679.702633, 'elapsed_ms': 896738.8893880001, 'vision_ms': 0.0, 'prompt_ms': 896667.2315880001, 'sparse_prefill_tokens': 0, 'decode_ms': 59.198425, 'total_ms': 896738.887457, 'prompt_tokens_per_second': 1169.2464752428127, 'tokens_per_second': 50.67702392420069, 'draft_blocks': 1, 'lookup_blocks': 0, 'lookup_tokens': 0, 'tokens_per_block': 3.0, 'draft_ms': 15.49246, 'verify_ms': 34.59362} first text 896.6956275519988 elapsed 896.7549071510002
+Preserved 1,048,425 text positions in 5,828.2 MiB of RAM after automatic GPU release.
+Reused 1,048,425 tokens, 'marigold', first text in 1187.80 ms, total 1.269 s
+Reused 1,048,415 tokens, 'marigold', first text in 37.56 ms, total 0.113 s
+Used 1,048,575 input + 1 output positions. No-room request rejected.

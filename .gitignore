@@ -1,0 +1,27 @@
+/build*/
+/.scratch/
+*.log
+*.nsnap
+*.prof
+*.ncu-rep
+*.nsys-rep
+*.pyc
+__pycache__/
+
+# Local environments, caches and credentials
+.venv/
+.ruff_cache/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+
+# Model weights and local checkpoint data
+/models/
+/Models/
+*.safetensors
+*.safetensors.index.json
+*.gguf
+*.pt
+*.pth
+*.part

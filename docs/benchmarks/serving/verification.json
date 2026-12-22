@@ -1,0 +1,452 @@
+{
+  "executable_sha256": "7d8f8c16dc5148e2cd46dc0b715b8b232ea189dc63230156ac41b7549c872f46",
+  "tests": {
+    "launcher": {
+      "exit_code": 0,
+      "seconds": 4
+    },
+    "parallel": {
+      "exit_code": 0,
+      "seconds": 66
+    },
+    "fork": {
+      "exit_code": 0,
+      "seconds": 64
+    },
+    "live_fork": {
+      "exit_code": 0,
+      "seconds": 14
+    },
+    "media_pressure": {
+      "exit_code": 0,
+      "seconds": 3
+    },
+    "ctest": {
+      "exit_code": 0,
+      "seconds": 125
+    },
+    "draft": {
+      "exit_code": 0,
+      "seconds": 8
+    },
+    "cli": {
+      "exit_code": 0,
+      "seconds": 9
+    },
+    "conversations": {
+      "exit_code": 0,
+      "seconds": 3
+    },
+    "api": {
+      "exit_code": 0,
+      "seconds": 3
+    },
+    "responses": {
+      "exit_code": 0,
+      "seconds": 1
+    },
+    "sdk": {
+      "exit_code": 0,
+      "seconds": 3
+    },
+    "speculative": {
+      "exit_code": 0,
+      "seconds": 73
+    },
+    "stream_idle": {
+      "exit_code": 0,
+      "seconds": 21
+    },
+    "lifecycle": {
+      "exit_code": 0,
+      "seconds": 21
+    },
+    "fast_cache": {
+      "exit_code": 0,
+      "seconds": 42
+    },
+    "tool_draft": {
+      "exit_code": 0,
+      "seconds": 30
+    },
+    "ram_cache": {
+      "exit_code": 0,
+      "seconds": 33
+    },
+    "media": {
+      "exit_code": 0,
+      "seconds": 7
+    },
+    "browser": {
+      "exit_code": 0,
+      "seconds": 12
+    },
+    "memcheck": {
+      "exit_code": 0,
+      "seconds": 2
+    },
+    "synccheck": {
+      "exit_code": 0,
+      "seconds": 2
+    },
+    "context64": {
+      "exit_code": 0,
+      "seconds": 31
+    },
+    "context256": {
+      "exit_code": 0,
+      "seconds": 96
+    },
+    "lookup": {
+      "exit_code": 0,
+      "seconds": 81
+    },
+    "pi-chat": {
+      "exit_code": 0,
+      "seconds": 8
+    },
+    "pi-responses": {
+      "exit_code": 0,
+      "seconds": 7
+    },
+    "benchmark": {
+      "exit_code": 0,
+      "seconds": 41
+    },
+    "racecheck": {
+      "exit_code": 0,
+      "seconds": 166
+    },
+    "pages-memcheck": {
+      "exit_code": 0,
+      "seconds": 1
+    },
+    "reference-tokenizer": {
+      "exit_code": 0,
+      "seconds": 2
+    },
+    "reference-chat": {
+      "exit_code": 0,
+      "seconds": 3
+    },
+    "reference-vision": {
+      "exit_code": 0,
+      "seconds": 9
+    },
+    "reference-text": {
+      "exit_code": 0,
+      "seconds": 13
+    },
+    "pi-long-chat": {
+      "exit_code": 0,
+      "seconds": 51
+    },
+    "pi-long-responses": {
+      "exit_code": 0,
+      "seconds": 52
+    }
+  },
+  "pi": [
+    {
+      "api": "chat",
+      "registry_tokens": 32777,
+      "input": 34045,
+      "prefill_tps": 5952.1,
+      "second_cached": 34046,
+      "second_fresh": 89,
+      "second_first_text_ms": 71.2,
+      "read_calls": 1,
+      "elapsed_seconds": 6.18
+    },
+    {
+      "api": "responses",
+      "registry_tokens": 32777,
+      "input": 34045,
+      "prefill_tps": 5956.9,
+      "second_cached": 34046,
+      "second_fresh": 89,
+      "second_first_text_ms": 70.6,
+      "read_calls": 1,
+      "elapsed_seconds": 6.17
+    },
+    {
+      "api": "chat",
+      "registry_tokens": 235006,
+      "input": 236275,
+      "prefill_tps": 4809.1,
+      "second_cached": 236276,
+      "second_fresh": 89,
+      "second_first_text_ms": 117.5,
+      "read_calls": 1,
+      "elapsed_seconds": 49.76
+    },
+    {
+      "api": "responses",
+      "registry_tokens": 235006,
+      "input": 236273,
+      "prefill_tps": 4784.5,
+      "second_cached": 236274,
+      "second_fresh": 89,
+      "second_first_text_ms": 116.8,
+      "read_calls": 1,
+      "elapsed_seconds": 50.18
+    }
+  ],
+  "ctest_passed": 10,
+  "vision_comparison": "Sensitivity check. The optional strict full-forward threshold was not met.",
+  "clean_build": {
+    "native_cuda_sha256": "85991f4ab058aceaed78f57fae20b262483ccb342c810fd4c0ce5a9512b80ee2",
+    "matching_programs": [
+      "tested",
+      "clean build",
+      "clean install"
+    ],
+    "asan_ubsan_host_tests": 4
+  },
+  "compute_sanitizer": {
+    "quick_kernel_memcheck_errors": 0,
+    "quick_kernel_sync_errors": 0,
+    "quick_kernel_race_hazards": 0,
+    "kv_page_memcheck_errors": 0
+  },
+  "references": {
+    "tokenizer": 1021,
+    "chat_template": 11,
+    "native_int4_against": {
+      "INT4": {
+        "first_choice_matches": 109,
+        "positions": 110,
+        "mean_kl": 0.006677,
+        "max_kl": 0.124854
+      },
+      "BF16": {
+        "first_choice_matches": 109,
+        "positions": 110,
+        "mean_kl": 0.011461,
+        "max_kl": 0.206224
+      }
+    },
+    "vision_min_isolated_layer_cosine": 0.99997723,
+    "vision_full_cpu_vs_gpu": {
+      "image": {
+        "mean_cosine": 0.9953839,
+        "min_cosine": 0.9267896,
+        "passes_strict": false
+      },
+      "video": {
+        "mean_cosine": 0.9717389,
+        "min_cosine": 0.8104897,
+        "passes_strict": false
+      }
+    }
+  },
+  "short_replies": [
+    {
+      "name": "Python",
+      "draft": "auto",
+      "tokens": 181,
+      "tokens_per_second": 504.86656731434886,
+      "prompt_ms": 30.077738000000004,
+      "total_ms": 389.395928,
+      "tokens_per_block": 10.0
+    },
+    {
+      "name": "Python",
+      "draft": "off",
+      "tokens": 181,
+      "tokens_per_second": 66.22187851644728,
+      "prompt_ms": 29.158008,
+      "total_ms": 2749.70261,
+      "tokens_per_block": 0.0
+    },
+    {
+      "name": "Explanation",
+      "draft": "auto",
+      "tokens": 155,
+      "tokens_per_second": 172.78202037297035,
+      "prompt_ms": 29.495482999999997,
+      "total_ms": 923.890592,
+      "tokens_per_block": 3.422222222222222
+    },
+    {
+      "name": "Explanation",
+      "draft": "off",
+      "tokens": 155,
+      "tokens_per_second": 66.15856459456968,
+      "prompt_ms": 29.223311,
+      "total_ms": 2359.889642,
+      "tokens_per_block": 0.0
+    }
+  ],
+  "edits": [
+    {
+      "test": "copy",
+      "method": "off",
+      "tokens": 371,
+      "lookup_tokens": 0,
+      "decode_tps": 66.0
+    },
+    {
+      "test": "copy",
+      "method": "on",
+      "tokens": 371,
+      "lookup_tokens": 0,
+      "decode_tps": 752.4
+    },
+    {
+      "test": "copy",
+      "method": "auto",
+      "tokens": 371,
+      "lookup_tokens": 352,
+      "decode_tps": 2621.6
+    },
+    {
+      "test": "docstring",
+      "method": "off",
+      "tokens": 388,
+      "lookup_tokens": 0,
+      "decode_tps": 66.0
+    },
+    {
+      "test": "docstring",
+      "method": "on",
+      "tokens": 388,
+      "lookup_tokens": 0,
+      "decode_tps": 700.4
+    },
+    {
+      "test": "docstring",
+      "method": "auto",
+      "tokens": 388,
+      "lookup_tokens": 336,
+      "decode_tps": 1654.4
+    },
+    {
+      "test": "replace",
+      "method": "off",
+      "tokens": 373,
+      "lookup_tokens": 0,
+      "decode_tps": 66.1
+    },
+    {
+      "test": "replace",
+      "method": "on",
+      "tokens": 373,
+      "lookup_tokens": 0,
+      "decode_tps": 755.9
+    },
+    {
+      "test": "replace",
+      "method": "auto",
+      "tokens": 373,
+      "lookup_tokens": 335,
+      "decode_tps": 1839.4
+    },
+    {
+      "test": "JSON edit",
+      "method": "off",
+      "tokens": 2163,
+      "lookup_tokens": 0,
+      "decode_tps": 65.2
+    },
+    {
+      "test": "JSON edit",
+      "method": "auto",
+      "tokens": 2163,
+      "lookup_tokens": 2119,
+      "decode_tps": 3519.9
+    },
+    {
+      "test": "Rename",
+      "method": "off",
+      "tokens": 815,
+      "lookup_tokens": 0,
+      "decode_tps": 65.8
+    },
+    {
+      "test": "Rename",
+      "method": "auto",
+      "tokens": 815,
+      "lookup_tokens": 762,
+      "decode_tps": 2527.0
+    }
+  ],
+  "additional_checks": [
+    "Launcher report, context groups and interval counters",
+    "Benchmark manifest and resume",
+    "Interactive benchmark report in Chromium at 1280px and 375px",
+    "1M exact boundary and idle restoration",
+    "Session changes between Responses and Chat Completions with cancelled streams (single message)",
+    "Session changes between Responses and Chat Completions with cancelled streams (separate messages)"
+  ],
+  "boundary": [
+    {
+      "capacity": 65536,
+      "input_tokens": 65300,
+      "first_text_ms": 12887.151075,
+      "prefill_tps": 5081.973026910779,
+      "grow_ms": 0.5,
+      "idle_mib": 1222.1,
+      "repeat_first_ms": 833.95,
+      "changed_cached": 65290,
+      "changed_first_ms": 18.4,
+      "last_input_tokens": 65535,
+      "last_output_tokens": 1,
+      "rejected_full_input": true
+    },
+    {
+      "capacity": 262144,
+      "input_tokens": 261980,
+      "first_text_ms": 93996.648619,
+      "prefill_tps": 2790.228709682016,
+      "grow_ms": 1.7,
+      "idle_mib": null,
+      "repeat_first_ms": 1.49,
+      "changed_cached": 261970,
+      "changed_first_ms": 22.19,
+      "last_input_tokens": 262143,
+      "last_output_tokens": 1,
+      "rejected_full_input": true
+    },
+    {
+      "capacity": 1048576,
+      "input_tokens": 1048425,
+      "first_text_ms": 842255.925984,
+      "prefill_tps": 1245.0056544910674,
+      "grow_ms": null,
+      "idle_mib": 5828.2,
+      "repeat_first_ms": 1072.48,
+      "changed_cached": 1048415,
+      "changed_first_ms": 35.21,
+      "last_input_tokens": 1048575,
+      "last_output_tokens": 1,
+      "rejected_full_input": true
+    }
+  ],
+  "session_soak": {
+    "cycles": 16,
+    "requests_verified": 1024,
+    "stream_interruptions": 16,
+    "cached_tokens": 29937237,
+    "prompt_tokens": 31991312,
+    "output_tokens": 57344,
+    "active_seconds": 758.55,
+    "evictions": 711,
+    "restores": 707,
+    "cleared": true,
+    "sha256": "091ec460c12ae4b03fc3a43718fe481b6c022945b13cdac9fe38d8af7dff2fbf"
+  },
+  "separate_questions": {
+    "cycles": 16,
+    "requests_verified": 1024,
+    "stream_interruptions": 16,
+    "cached_tokens": 31733357,
+    "prompt_tokens": 31995408,
+    "output_tokens": 57344,
+    "active_seconds": 276.971,
+    "evictions": 653,
+    "restores": 649,
+    "cleared": true,
+    "sha256": "1b619cf037c45a34f0f5e28f2e33cc6c0cd23578cd0ba70561f52980f437e99a"
+  }
+}

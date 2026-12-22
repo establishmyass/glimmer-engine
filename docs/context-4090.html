@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glimmer • RTX 4090 context benchmark</title>
+<style>
+  :root {color-scheme:light;--ink:#16302e;--teal:#096e63;--soft:#e3f3ef;--paper:#f6f6f2;--rule:#d8dfda;--muted:#536864;--copper:#a05a36}
+  * {box-sizing:border-box}
+  body {margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}
+  main {max-width:1280px;margin:auto;padding:34px clamp(14px,4vw,48px)}
+  h1,h2,h3,p {margin:0}
+  h1 {font-size:clamp(26px,3vw,38px);font-weight:650;letter-spacing:-.04em;line-height:1.2;margin:6px 0 10px}
+  h2 {font-size:20px;font-weight:640;letter-spacing:-.03em}
+  p,small {color:var(--muted)}
+  .over {color:var(--teal);font-size:12px;font-weight:740;letter-spacing:.12em;text-transform:uppercase}
+  .mast,.row,.legend,.choices,label {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .legend {font-size:13px;gap:20px;justify-content:flex-start}
+  .legend span {display:flex;align-items:center;gap:6px}
+  .legend span:before {content:"";width:26px;border-top:3px solid var(--teal)}
+  .legend span+span:before {border-top:2px dashed var(--copper)}
+  .pick {display:grid;grid-template-columns:1fr minmax(240px,1fr);align-items:center;gap:18px 30px;margin:30px 0 14px;padding:18px 20px}
+  .pick label {gap:8px;justify-content:start}
+  output {font-weight:675;font-size:22px;color:var(--teal)}
+  button,select {appearance:none;color:inherit;background:white;border:1px solid var(--rule);font:inherit;font-size:13px;font-weight:570;border-radius:7px;cursor:pointer;padding:6px 11px}
+  select {appearance:auto;padding-right:4px}
+  button:hover,button[aria-pressed=true] {color:var(--teal);background:var(--soft);border-color:#7ab8a8}
+  .choices {gap:6px;justify-content:flex-start}
+  input {accent-color:var(--teal);width:100%;cursor:pointer;margin:8px 0 1px}
+  .charts {display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  section,.pick {background:white;border:1px solid var(--rule);border-radius:13px}
+  section {padding:19px 20px 14px;min-width:0}
+  .metric {display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:12px 0 4px}
+  .metric strong {font-size:32px;font-weight:640;letter-spacing:-.035em;line-height:1.3}
+  .metric small {font-size:14px;margin-left:-4px}
+  .gain {font-size:13px;padding:3px 7px;border-radius:6px;color:var(--teal);background:var(--soft);font-weight:650}
+  .negative {color:#8b3b25;background:#f8e8de}
+  svg {width:100%;display:block;overflow:visible;touch-action:pan-y;cursor:crosshair}
+  article {border-top:1px solid var(--rule);padding:13px 0 3px;min-height:50px;font-size:14px}
+  .tablebox {margin-top:14px}
+  .scroll {overflow:auto;margin:10px -4px 0}
+  table {border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}
+  th {font-size:12px;font-weight:610;color:var(--muted)}
+  td,th {padding:7px 13px;border-bottom:1px solid #e4e9e6}
+  tr:last-child td {border-bottom:0}
+  th:first-child,td:first-child {text-align:left}
+  tr.active {background:var(--soft);color:var(--teal);font-weight:620}
+  tbody tr {cursor:pointer}
+  tbody tr:hover {background:#edf4f1}
+  td button {padding:0;font:inherit;color:var(--teal);background:transparent;border:0}
+  td button:focus-visible {outline:2px solid var(--teal)}
+  .note {font-size:13px;align-self:center}
+  .figures {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(212px,100%),1fr));gap:15px;margin:16px 0}
+  .figures div {display:grid;gap:4px;border-left:3px solid var(--soft);padding-left:14px}
+  .figures strong {font-size:23px;font-weight:630}
+  #recall div:first-child {border-color:var(--muted)}
+  #recall div.fast {border-color:var(--teal);color:var(--teal)}
+  #recall div.sparse {border-color:#e2b59e}
+  .reference {margin:30px 0 0}
+  .reference + .pick {margin-top:14px}
+  .figures small {font-size:13px}
+  .row select {max-width:100%}
+  .figures + .note {max-width:105ch}
+  #delays .gain {margin-left:5px}
+  #condition {max-width:100%}
+  #effort {margin-top:12px;border-top:1px solid var(--rule)}
+  #effort summary {font-size:15px;font-weight:630;cursor:pointer;padding:14px 0 5px;color:var(--teal)}
+  #effort .choices {margin:10px 0 14px}
+  .waitrow {display:grid;align-items:center;grid-template-columns:80px minmax(25px,1fr) 85px;gap:5px 10px;margin:10px 0;font-size:13px}
+  .waitrow strong {text-align:right;font-size:14px;font-weight:640}
+  .waitrow small {grid-column:1/-1;font-size:12px}
+  .rail {background:#f1f4f2;border-radius:5px;overflow:hidden}
+  .rail i {display:block;height:8px;background:var(--teal);border-radius:5px}
+  #sampled .row {margin-bottom:12px}
+  #sampled .charts {gap:14px 32px;margin-bottom:12px}
+  .rates {display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 12px;font-size:13px}
+  .rates strong {font-size:15px;grid-column:1/-1}
+  .rates .rate {text-align:right;font-variant-numeric:tabular-nums}
+  .rates div {height:9px;background:#edf2ef;border-radius:3px}
+  .rates i {display:block;height:100%;background:var(--teal);border-radius:3px}
+  .rates i.off {background:#8b9e99}
+  footer {padding:18px 4px 0;display:grid;gap:10px;font-size:13px}
+  @media(max-width:850px){.charts,.pick{grid-template-columns:1fr}.pick{margin-top:20px} main{padding-top:22px} section,.pick{padding:15px}.mast{align-items:flex-start}}
+  @media(max-width:440px){.choices button{padding:6px 9px}.metric strong{font-size:29px}.pick output{font-size:19px}}
+  @media print{body{background:#fff}.charts{grid-template-columns:1fr 1fr}.pick{display:none}main{padding:0}td,th{font-size:11px;padding:4px}.tablebox{break-inside:avoid}}
+</style>
+<main>
+  <header class="mast"><div><div class="over">Muse Glimmer 1.5 · 30B INT4 · RTX 4090</div>
+    <h1>Speed by prompt length</h1><p>Local API · one active sequence · 256K default · 1M selectable</p>
+  </div></header>
+  <section class="tablebox" hidden id="evaluation">
+    <div class="row"><h2>Reading a long document</h2>
+      <select id="evalsize" aria-label="Ledger size"></select>
+    </div>
+    <div class="figures" id="recall" aria-live="polite"></div>
+    <p class="note" id="recallnote"></p>
+  </section>
+  <section class="tablebox" hidden id="mix">
+    <div class="row"><h2>Eight streaming workloads</h2>
+      <div class="choices">
+        <select id="mixsize" aria-label="Workload prompt lengths"></select>
+        <select id="mixtask" aria-label="Workload"></select>
+      </div>
+    </div>
+    <div class="figures" id="mixed" aria-live="polite"></div>
+    <p class="note" id="mixnote"></p>
+  </section>
+  <div class="row reference">
+    <h2>Earlier reference-precision runs</h2>
+    <div class="legend"><span>Optimized</span><span>Previous</span></div>
+  </div>
+  <div class="pick">
+    <div><label for="length">Prompt <output for="length" id="readout"></output></label>
+      <input type="range" min="0" max="12" step="1" value="9" id="length" aria-label="Measured prompt length"></div>
+    <div><div class="choices" id="presets"></div>
+      <p class="note" id="capacity"></p></div>
+  </div>
+  <div class="charts">
+    <section>
+      <div class="row"><h2>Prefill</h2>
+        <select id="prefill" aria-label="Prefill measurement">
+          <option value="0">Entire prompt</option><option value="1">Last 512 tokens</option>
+        </select>
+      </div>
+      <div id="pm" class="metric"></div>
+      <svg id="pg" role="img" aria-label="Prefill throughput"></svg>
+      <article id="pd"></article>
+    </section>
+    <section>
+      <div class="row"><h2>Decode</h2>
+        <select id="decode" aria-label="Decode measurement">
+          <option value="3">Auto · prose</option><option value="4">Auto · Python</option><option value="2">Draft off</option>
+        </select>
+      </div>
+      <div id="dm" class="metric"></div>
+      <svg id="dg" role="img" aria-label="Generation throughput"></svg>
+      <article id="dd"></article>
+    </section>
+  </div>
+  <section class="tablebox" hidden id="sampled">
+    <div class="row"><h2>Browser sampling</h2><span class="note" id="sampled-size"></span></div>
+    <div class="charts"><div class="rates" id="sampled-prose"></div><div class="rates" id="sampled-code"></div></div>
+    <p class="note">Both tasks use the browser’s Gumbel sampler at temperature 1. Each pair produced identical text. Timings cover generation in the engine.</p>
+  </section>
+  <section class="tablebox" hidden id="stream">
+    <div class="row"><h2>Streaming latency</h2>
+      <select id="condition" aria-label="Prompt length and cache state"></select>
+    </div>
+    <div class="figures" id="delays" aria-live="polite"></div>
+    <p class="note" id="streamnote"></p>
+    <details hidden id="effort">
+      <summary>How reasoning affects response time</summary>
+      <div class="choices">
+        <select id="question" aria-label="Reasoning test task"></select>
+        <select id="waitmetric" aria-label="Timing or token count">
+          <option value="firstText">First visible text</option>
+          <option value="firstToken">First model token</option>
+          <option value="hidden">Reasoning tokens</option>
+          <option value="elapsed">Whole request</option>
+        </select>
+      </div>
+      <div id="waitlist" aria-live="polite"></div>
+      <p class="note">A separate test uses short prompts, three seeds per task and a 4,096-token output limit. Bars show medians. First text includes only replies with visible content. The browser starts at Medium. The chat API defaults to Extra high.</p>
+    </details>
+  </section>
+  <section class="tablebox">
+    <div class="row"><h2>Throughput measurements</h2><div class="choices" id="tabs"></div></div>
+    <p class="note" id="tablehelp"></p>
+    <div class="scroll"><table>
+      <thead><tr><th>Prompt tokens</th><th>Prefill</th><th>Last 512</th><th>Draft off</th><th>Auto prose</th><th>Auto Python</th><th>Prefill time</th></tr></thead>
+      <tbody id="body"></tbody>
+    </table></div>
+  </section>
+  <footer>
+    <p>The horizontal axis uses powers of two. Each dot is a measured checkpoint. Lines join checkpoints. “Last 512” measures a new suffix when the preceding tokens are already cached.</p>
+    <p>The 13-length reference comparison reserves 1M positions. Decode uses 128 steps after the first token. Each automatic result is the median of three runs. The version comparison uses seeded prose at temperature 1 and greedy Python. Draft off combines six runs. Acceptance varies by reply. Throughput excludes loading, tokenization, HTTP and browser time.</p>
+  </footer>
+</main>
+<script>
+"use strict";
+const data=[[512,[4684.7446,4684.7446,56.1762,79.3052,199.1172,0.1093,109.2909,56.1063,56.2656],[7089.1609,7089.1609,62.1303,161.3327,310.5289,0.0722,72.2229,62.1043,62.1635],[7046.6088,7046.6088,62.1052,186.503,251.7993,0.0727,72.6591,62.1046,62.1057]],[1024,[4553.7841,4387.4768,56.1185,105.7029,186.4338,0.2249,116.6958,56.0353,56.2002],[7078.7928,6482.2458,62.0006,183.2548,302.2638,0.1447,78.985,61.9722,62.0335],[7048.0918,6430.9418,61.9638,183.2832,317.5672,0.1453,79.6151,61.9649,61.9627]],[2048,[4343.0629,4117.1673,55.6273,83.0704,172.7329,0.4716,124.3573,55.5682,55.7213],[6520.7828,6003.3816,61.3852,157.1756,312.2742,0.3141,85.2853,61.3801,61.4306],[6479.4777,5865.6801,61.3746,169.1129,349.4983,0.3161,87.2874,61.3752,61.3729]],[4096,[4189.7485,4022.2981,55.4612,89.9648,165.4024,0.9776,127.2904,55.4169,55.548],[6198.9651,6193.8403,61.1888,155.0,288.079,0.6608,82.6628,61.153,61.2277],[6208.8556,6273.725,61.1704,158.1657,261.2078,0.6597,81.6102,61.1786,61.1631]],[8192,[4004.7617,3873.0462,55.1835,93.2497,152.8026,2.0456,132.1957,55.1322,55.3041],[6027.1145,5393.8327,60.8951,163.4671,316.8199,1.3592,94.9232,60.8932,60.9444],[6031.843,5455.0658,60.9007,160.3319,277.1851,1.3581,93.8577,60.9091,60.8757]],[16384,[3792.8271,3569.4823,54.9418,77.4188,107.5949,4.3197,143.4382,54.887,54.9959],[5821.5139,5059.626,60.6004,158.4763,185.1084,2.8144,101.1933,60.5906,60.611],[5820.4203,5033.3233,60.578,149.4666,231.1164,2.8149,101.7221,60.5788,60.5645]],[32768,[3479.1182,3097.5594,54.6628,77.4251,106.0366,9.4185,165.2914,54.576,54.7504],[5427.3134,4505.2993,60.2619,130.4853,188.3588,6.0376,113.6439,60.2331,60.2993],[5429.1579,4588.1093,60.249,145.6733,276.9127,6.0356,111.5928,60.2527,60.2453]],[65536,[3007.5571,2463.515,54.3613,56.1123,164.1344,21.7904,207.8331,54.277,54.4419],[4788.1051,3726.5112,59.8787,140.2594,280.2714,13.6873,137.3939,59.8677,59.9079],[4787.7435,3698.6799,59.8485,133.5143,225.6599,13.6883,138.4278,59.8434,59.8673]],[131072,[2364.1972,1684.4956,53.5297,51.9559,148.1382,55.4404,303.9485,53.485,53.5876],[3714.2862,2438.3095,58.8997,126.1103,234.7594,35.2886,209.9815,58.8779,58.9231],[3713.9422,2400.9364,58.876,141.2768,245.6328,35.2919,213.2501,58.8748,58.8875]],[262144,[1576.7995,983.1576,51.6968,51.3733,123.7459,166.2507,520.771,51.6302,51.776],[2605.5851,1687.0421,56.7285,111.2325,228.9315,100.6085,303.4898,56.697,56.7542],[2605.6071,1691.7684,56.711,116.3056,165.8108,100.6076,302.6419,56.7157,56.7063]],[524288,[947.7029,544.8376,48.8342,47.6109,91.8465,553.2198,939.7296,48.7848,48.9117],[1798.7525,1114.6165,53.2672,96.4559,163.1317,291.4731,459.3508,53.2646,53.2792],[1798.7469,1112.407,53.2548,107.6192,179.5779,291.474,460.2632,53.2578,53.2517]],[786432,[689.2769,387.7583,46.2303,44.7685,102.5961,1140.9522,1320.4101,46.193,46.2681],[1411.2883,841.046,50.1321,89.0742,173.3308,557.2441,608.7658,50.1158,50.1437],[1411.2889,841.4245,50.1114,99.9285,137.7676,557.2438,608.4919,50.115,50.1078]],[1048064,[545.2399,293.8925,43.9336,40.9271,73.8851,1922.2072,1742.1336,43.8867,43.996],[1168.1854,686.2571,47.4082,86.647,145.3837,897.1727,746.0761,47.3917,47.4301],[1168.182,683.8948,47.3807,78.5364,138.5141,897.1753,748.6531,47.379,47.3894]]];
+const latency=[[185,"reload",3,[1303.4759540005325,29.58569499969599,34.25280500050576,1861.7077720000452],[854.4822549993114,20.876409002084984,27.684372002113378,1302.3901880005724]],[185,"reused",5,[18.182212999818148,29.555394000453816,30.927677000363474,569.5001240001147],[0.46034999832045287,20.933030999003677,21.060596998722758,273.2522799997241]],[185,"uncached",5,[47.14338400026463,29.56968400030746,31.44002599947271,598.8274490000549],[29.697361998842098,21.0311160008132,22.35069399830536,305.1577689984697]],[4092,"reused",5,[18.795707000208495,30.863744000271254,49.74494500038418,633.9300270001331],[0.48047100062831305,22.606485999858705,22.916819998499705,294.9625759974879]],[4092,"uncached",5,[986.4373360005629,30.840933000035875,55.56453000008332,1607.8008770000451],[671.3723769971693,22.601915999985067,34.39946099751978,979.0985199979332]],[32792,"reused",5,[22.280502000285196,32.52314800010936,52.788752999731514,591.4824029996453],[1.072518000000855,22.46531999844592,22.600856002100045,332.65673400092055]],[32792,"uncached",5,[9429.955444999905,32.61667199967633,54.82942099934007,10003.9585049999],[6025.965322001866,22.47970000098576,33.894688000145834,6371.014987002127]]];
+const effort=[["all",[{"mode":"direct","visible":9,"finished":9,"count":9,"firstToken":29.591455,"firstText":29.892718001065077,"hidden":0,"elapsed":243.7758970008872,"rate":242.2633988904985},{"mode":"low","visible":9,"finished":9,"count":9,"firstToken":29.895809,"firstText":264.35224099986954,"hidden":71,"elapsed":368.025657000544,"rate":354.56920702742667},{"mode":"medium","visible":9,"finished":9,"count":9,"firstToken":29.749632000000002,"firstText":1387.4295379973773,"hidden":356,"elapsed":1473.658869999781,"rate":288.8459465478429},{"mode":"high","visible":9,"finished":9,"count":9,"firstToken":29.554575,"firstText":2168.196923998039,"hidden":541,"elapsed":2277.462407000712,"rate":268.6169188760662},{"mode":"xhigh","visible":9,"finished":9,"count":9,"firstToken":29.70052,"firstText":2822.515685998951,"hidden":704,"elapsed":2932.7177989980555,"rate":274.3922045105122}]],["planning",[{"mode":"direct","visible":3,"finished":3,"count":3,"firstToken":29.384936,"firstText":29.66616800040356,"hidden":0,"elapsed":51.66102099974523,"rate":135.93813352834314},{"mode":"low","visible":3,"finished":3,"count":3,"firstToken":30.655521,"firstText":158.80526600085432,"hidden":57,"elapsed":158.84953800195944,"rate":486.6506917160097},{"mode":"medium","visible":3,"finished":3,"count":3,"firstToken":29.280801999999998,"firstText":601.855278997391,"hidden":193,"elapsed":601.8974910002726,"rate":351.6313953122536},{"mode":"high","visible":3,"finished":3,"count":3,"firstToken":30.055416,"firstText":1028.4429379971698,"hidden":310,"elapsed":1028.507159997389,"rate":305.2291818605819},{"mode":"xhigh","visible":3,"finished":3,"count":3,"firstToken":29.936141,"firstText":730.2655069979664,"hidden":241,"elapsed":730.325399999856,"rate":346.58746409232657}]],["explanation",[{"mode":"direct","visible":3,"finished":3,"count":3,"firstToken":29.847475999999997,"firstText":30.060445998969954,"hidden":0,"elapsed":410.6371730013052,"rate":148.8358561868952},{"mode":"low","visible":3,"finished":3,"count":3,"firstToken":29.494261,"firstText":325.48463700004504,"hidden":76,"elapsed":432.0705709978938,"rate":281.9323807526001},{"mode":"medium","visible":3,"finished":3,"count":3,"firstToken":29.862627,"firstText":1387.4295379973773,"hidden":356,"elapsed":1473.658869999781,"rate":269.15039581539037},{"mode":"high","visible":3,"finished":3,"count":3,"firstToken":29.395395999999998,"firstText":3250.7197999984783,"hidden":750,"elapsed":3294.7396149975248,"rate":236.22774910564698},{"mode":"xhigh","visible":3,"finished":3,"count":3,"firstToken":29.70052,"firstText":3232.4409280008695,"hidden":801,"elapsed":3298.763169997983,"rate":249.2536711204665}]],["code",[{"mode":"direct","visible":3,"finished":3,"count":3,"firstToken":29.591455,"firstText":29.892718001065077,"hidden":0,"elapsed":243.7758970008872,"rate":409.0310304266177},{"mode":"low","visible":3,"finished":3,"count":3,"firstToken":30.024054000000003,"firstText":264.35224099986954,"hidden":71,"elapsed":455.05651900020894,"rate":376.37006955601754},{"mode":"medium","visible":3,"finished":3,"count":3,"firstToken":29.749632000000002,"firstText":1626.686381001491,"hidden":388,"elapsed":1778.325675000815,"rate":283.565845049322},{"mode":"high","visible":3,"finished":3,"count":3,"firstToken":29.554575,"firstText":2168.196923998039,"hidden":560,"elapsed":2277.462407000712,"rate":298.84596046195344},{"mode":"xhigh","visible":3,"finished":3,"count":3,"firstToken":29.557645,"firstText":2822.515685998951,"hidden":720,"elapsed":2932.7177989980555,"rate":286.4024727923769}]]];
+const workloads=[{"level":261597,"prompts":"261,604\u2013261,612","rates":[["All tasks",3014,61.72498447784111,127.03264049276576],["Code",1149,61.75180540809647,196.62123314449036],["Sampled",1865,61.70847207925754,104.2921232056457],["Python",383,61.740187949093276,192.22941104006213],["SQL",383,61.75730790510312,237.49983592823023],["TypeScript",383,61.75792365250282,171.0830240244203],["JSON",383,61.70826281806214,125.29039459266338],["Explanation",383,61.70937750185304,112.33501847485618],["Planning",383,61.70313858259973,119.96162186540418],["Story",383,61.71896369662419,103.84916110323641],["German",333,61.701742107461264,73.42255883897498]],"questions":8,"suffix":"32\u201342","first":42.89763750057318,"repeats":8,"repeat":3.6860220025118906,"gap":22.736428501957562},{"level":1047957,"prompts":"1,047,964\u20131,047,972","rates":[["All tasks",3005,51.62213990251119,94.61634294243338],["Code",1149,51.65074227508959,153.64321778612657],["Sampled",1856,51.604448808399006,76.43686797750233],["Python",383,51.65266603891172,172.105042437021],["SQL",383,51.63246925370578,145.00087154610017],["TypeScript",383,51.667103252115304,146.65249167333286],["JSON",383,51.59049838615183,94.26224213586276],["Explanation",383,51.63408964301426,82.49557300161834],["Planning",383,51.6015320474386,82.91915688960844],["Story",383,51.619976688647654,79.58869394184367],["German",324,51.571045528170075,52.730322575154155]],"questions":8,"suffix":"32\u201342","first":96.32325799611863,"repeats":8,"repeat":9.62650900328299,"gap":31.890322501567425}];
+const ledgers=[[261597,31415,[["261,597","Full","2,653","31415","24/24","21/24","24/24","69/72","51/72",98.585815679],["261,597","Fast","4,249","31415","24/24","23/24","24/24","71/72","56/72",61.57016567],["261,597","Sparse","4,231","31415","23/24","22/24","20/24","65/72","39/72",61.827052943]]],[1047957,31415,[["1,047,957","Full","1,174","31415","24/24","22/24","23/24","69/72","47/72",892.950072399],["1,047,957","Fast","2,234","31415","24/24","22/24","24/24","70/72","49/72",469.113624081],["1,047,957","Sparse","2,616","31415","21/24","9/24","12/24","42/72","13/72",400.577601215],["1,047,957","Sparse + fast","4,119","31415","18/24","9/24","8/24","35/72","9/72",254.450793773]]]];
+const sampled=data[0].length>3;
+const $=id=>document.getElementById(id), svgNS='http://www.w3.org/2000/svg';
+let selected=9, view=2;
+const format=(v,d=0)=>v.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+function duration(s){
+  if(s<1)return format(s*1000,1)+" ms";
+  if(s<60)return format(s,2)+" s";
+  const sec=Math.round(s);return Math.floor(sec/60)+" min "+sec%60+" s";
+}
+function change(v,b){return (v/b-1)*100}
+function pct(p){return (p<0?"−":"+")+format(Math.abs(p),1)+"%"}
+function figures(id,rows){
+  $(id).replaceChildren();
+  for(const [label,value,info] of rows){
+    const entry=document.createElement('div');
+    for(const [tag,text] of [['small',label],['strong',value],['small',info]]){
+      const el=document.createElement(tag);
+      el.textContent=text;
+      entry.appendChild(el);
+    }
+    $(id).appendChild(entry);
+  }
+}
+if(workloads.length){
+  const size=$('mixsize'), task=$('mixtask');
+  workloads.forEach((r,i)=>size.add(new Option(r.prompts+' tokens',i)));
+  size.selectedIndex=Math.max(0,workloads.findLastIndex(row=>row.level<=262144));
+  function show(){
+    const row=workloads[+size.value];
+    const previous=task.selectedIndex;
+    task.replaceChildren();
+    row.rates.forEach(([name],i)=>task.add(new Option(name,i)));
+    task.selectedIndex=Math.max(0,previous);
+    const [,timed,off,auto]=row.rates[+task.value];
+    figures('mixed',[
+      ['Auto',format(auto,1)+' tok/s',format(auto/off,2)+'× draft off'],
+      ['Draft off',format(off,1)+' tok/s',format(timed)+' timed tokens'],
+      ['New question · all tasks',format(row.first,2)+' ms',row.suffix+' new tokens'],
+      ['Exact repeat · all tasks',format(row.repeat,2)+' ms',row.repeats+' repeated prompts'],
+    ]);
+    $('mixnote').textContent='Rates divide total timed tokens by decode time. The three code tasks use greedy decoding. The five others use temperature 1. Latencies show median first visible text across '+row.questions+' new questions and '+row.repeats+' repeats at this length. Every answer matched its draft-off control.';
+  }
+  size.onchange=task.onchange=show;
+  $('mix').hidden=false;
+  show();
+}
+if(ledgers.length){
+  const size=$('evalsize');
+  ledgers.forEach(([n],i)=>size.add(new Option(format(n)+' tokens',i)));
+  size.onchange=()=>{
+    const [,seed,methods]=ledgers[+size.value];
+    figures('recall',methods.map(row=>[
+      row[1]+' · '+row[2]+' tok/s',
+      duration(row[9]),
+      row[7]+' correct · '+row[8]+' exact format'
+    ]));
+    methods.forEach((r,i)=>{
+      $('recall').children[i].className=r[1].startsWith('Sparse')?'sparse':r[1].toLowerCase();
+    });
+    $('recallnote').textContent='Uncached prefill with resident weights. Full uses reference precision. Fast uses mixed precision and retains every key. Sparse can miss facts. The same questions test single, linked and triple lookups in a synthetic ledger with 128 sites, seed '+seed+'. Correct numbers may be preceded by the question IDs.';
+  };
+  $('evaluation').hidden=false;
+  size.onchange();
+}
+if(effort.length){
+  const labels={all:"All three tasks",planning:"Time calculation",explanation:"RAM and storage",code:"Python palindrome test"};
+  const names={direct:"Direct",low:"Low",medium:"Medium",high:"High",xhigh:"Extra high"};
+  const select=$('question'),metric=$('waitmetric');
+  effort.forEach(([task],i)=>select.add(new Option(labels[task],i)));
+  function showEffort(){
+    const rows=effort[+select.value][1],key=metric.value;
+    const max=Math.max(.01,...rows.map(row=>row[key]??0));
+    $('waitlist').replaceChildren();
+    for(const row of rows){
+      const item=document.createElement('div');
+      item.className='waitrow';
+      const value=row[key];
+      const label=value===null?'No text':key==='hidden'?format(value):duration(value/1000);
+      const width=value>0?Math.max(0.2,value/max*100):0;
+      item.innerHTML='<span>'+names[row.mode]+'</span><div class="rail"><i style="width:'+width+'%"></i></div>'+
+        '<strong>'+label+'</strong><small>'+row.visible+'/'+row.count+' visible · '+row.finished+'/'+row.count+
+        ' finished · '+format(row.rate,1)+' tok/s including reasoning</small>';
+      $('waitlist').appendChild(item);
+    }
+  }
+  select.onchange=metric.onchange=showEffort;
+  $('effort').hidden=false;
+  $('stream').hidden=false;
+  showEffort();
+}
+if(latency.length){
+  const names={uncached:'Fresh prompt',reused:'Repeated prompt',reload:'Reload + fresh prompt'};
+  const select=$('condition');
+  latency.forEach(([n,phase],i)=>select.add(new Option(names[phase]+' · '+format(n)+' tokens',i)));
+  select.onchange=()=>{
+    const [,,rounds,old,now]=latency[+select.value];
+    $('delays').replaceChildren();
+    ['First visible text','P95 gap','Longest gap','Whole request'].forEach((label,k)=>{
+      const item=document.createElement('div');
+      const increase=change(now[k],old[k]);
+      const ms=value=>format(value,value<10?2:1)+' ms';
+      item.innerHTML='<small>'+label+'</small><strong>'+ms(now[k])+'</strong><small>Previously '+ms(old[k])+
+        (old[k]?' <span class="gain '+(increase>0?'negative':'')+'">'+pct(increase)+'</span>':'')+'</small>';
+      $('delays').appendChild(item);
+    });
+    $('streamnote').textContent='Median of '+rounds+' loopback HTTP requests with identical replies. Gaps measure time between text events. Each event can contain several tokens.';
+  };
+  select.selectedIndex=Math.max(0,latency.findIndex(row=>row[1]==='uncached'));
+  $('stream').hidden=false;
+  select.onchange();
+}else if(effort.length){
+  $('condition').hidden=true;
+  $('delays').hidden=true;
+  $('streamnote').hidden=true;
+}
+function controls(id,labs,click){
+  labs.forEach(([i,label])=>{
+    const b=document.createElement('button');b.textContent=label;b.dataset.index=i;
+    b.addEventListener("click",()=>click(i));$(id).appendChild(b);
+  });
+}
+function table(){
+  $('body').replaceChildren();
+  $('tablehelp').textContent=(view===0?'Percentage change from the previous run. Less time and higher speed are better.':'Speed in tokens/s.')+' Select a row to inspect that prompt length.';
+  if(view===3)$('tablehelp').textContent='Optimized engine with Gumbel sampling on both tasks at temperature 1. Speed in tokens/s. Select a row to inspect that prompt length.';
+  for(let i=0;i<data.length;++i){
+    const [n,old,now]=data[i], row=$('body').insertRow();
+    row.addEventListener("click",()=>choose(i));
+    const b=document.createElement('button');b.textContent=format(n);
+    row.insertCell().appendChild(b);
+    for(let j=0;j<6;++j){
+      const cell=row.insertCell();
+      if(view===0){
+        const p=change(now[j],old[j]);
+        cell.textContent=pct(p);
+        cell.style.color=((j===5?p<=0:p>=0)?'var(--teal)':'var(--copper)');
+      }else cell.textContent=j===5?duration(data[i][view][5]):format(data[i][view][j],j>=2?1:0);
+    }
+  }
+  for(const b of $('tabs').children)b.setAttribute("aria-pressed",+b.dataset.index===view);
+}
+function plot(prefix,index){
+  const graph=$(prefix+'g'), w=Math.round(graph.clientWidth), h=w<390?205:232;
+  const l=index<2?47:34,r=w-12,t=19,b=h-30;
+  const x=n=>l+(r-l)*(Math.log2(n)-9)/(Math.log2(data.at(-1)[0])-9);
+  const max=Math.max(...data.flatMap(d=>[d[1][index],d[2][index]]));
+  const tick=[20,25,30,40,50,60,75,80,100,125,250,500,750,1000,1250,1500,1750,2000,2500].find(z=>z*4>=max);
+  const y=v=>b-(b-t)*v/(tick*4);
+  graph.setAttribute('viewBox','0 0 '+w+' '+h);graph.replaceChildren();
+  function element(tag,attrs,txt){
+    const el=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+    if(txt!==undefined)el.textContent=txt;
+    graph.appendChild(el);
+  }
+  function label(px,py,txt,anchor="end"){
+    element('text',{x:px,y:py,fill:'#536864','font-size':11,'text-anchor':anchor},txt);
+  }
+  for(let i=0;i<=4;++i){
+    element('line',{x1:l,x2:r,y1:y(i*tick),y2:y(i*tick),stroke:'#dfe6e3'});
+    label(l-7,y(i*tick)+4,format(i*tick));
+  }
+  const marks=w<480?[[0,'512'],[4,'8K'],[7,'64K'],[9,'256K'],[12,'≈1M']]:[[0,'512'],[2,'2K'],[4,'8K'],[6,'32K'],[8,'128K'],[10,'512K'],[12,'≈1M']];
+  for(const [k,txt] of marks)label(x(data[k][0]),h-7,txt,k===12?'end':'middle');
+  const focus=x(data[selected][0]);
+  element('line',{x1:focus,x2:focus,y1:t-4,y2:b,stroke:'#536864','stroke-dasharray':'2 4'});
+  for(const series of [1,2]){
+    const color=series===2?'#096e63':'#a05a36';
+    const points=data.map(d=>x(d[0])+','+y(d[series][index])).join(' ');
+    element('polyline',{points,fill:'none',stroke:color,'stroke-width':series===2?2.7:1.8,'stroke-linejoin':'round','stroke-dasharray':series===2?'':'5 4'});
+    data.forEach((d,i)=>element('circle',{cx:x(d[0]),cy:y(d[series][index]),r:i===selected?5:2.7,stroke:color,'stroke-width':i===selected?2.4:1.5,fill:i===selected?color:'white'}));
+  }
+  graph.onpointermove=graph.onclick=e=>{
+    if(e.type==='pointermove'&&e.pointerType==='touch')return;
+    const rel=e.clientX-graph.getBoundingClientRect().left;
+    const distance=k=>Math.abs(x(data[k][0])-rel);
+    let closest=0;for(let i=1;i<data.length;i++)if(distance(i)<distance(closest))closest=i;
+    if(closest!==selected)choose(closest);
+  };
+  const [n,old,now]=data[selected], gain=change(now[index],old[index]);
+  const v=format(now[index],index<2?0:1);
+  graph.setAttribute('aria-label',format(n)+' tokens. '+v+' tokens per second, '+pct(gain)+' versus previous.');
+  $(prefix+'m').innerHTML='<strong>'+v+'</strong><small>tokens/s</small><span class="gain '+(gain<0?'negative':'')+'">'+pct(gain)+'</span>';
+  $(prefix+'d').innerHTML=index<2
+    ? '<strong>'+duration(index===0?now[5]:now[6]/1000)+'</strong> '+(index===0?'to read this prompt':'to process the new suffix')+' · previously '+duration(index===0?old[5]:old[6]/1000)
+    : '<strong>'+format(1000/now[index],2)+' ms/token</strong> on average · previously '+format(1000/old[index],2)+' ms/token';
+}
+function browserRates(i){
+  const [n,,,values]=data[i];
+  const peak=Math.max(values[3],values[4],values[7],values[8]);
+  $('sampled-size').textContent=format(n)+' prompt tokens · tokens/s';
+  ['prose','code'].forEach((name,j)=>{
+    const el=$('sampled-'+name);
+    el.innerHTML='<strong>'+(j?'Python':'Prose')+'</strong>';
+    for(const index of [j+3,j+7]){
+      const value=values[index], off=index>=7;
+      const bar=document.createElement('i');
+      bar.style.width=(value/peak*100)+'%';
+      if(off)bar.className='off';
+      const track=document.createElement('div');
+      track.appendChild(bar);
+      const label=document.createElement('span'),number=document.createElement('span');
+      label.textContent=off?'Draft off':'Auto';
+      number.className='rate';
+      number.textContent=format(value,1);
+      el.append(label,track,number);
+    }
+  });
+  $('sampled').hidden=false;
+}
+function choose(i){
+  selected=i;$('length').value=i;
+  $('readout').textContent=format(data[i][0])+' tokens';
+  $('length').setAttribute('aria-valuetext',$('readout').textContent);
+  $('capacity').textContent=data[i][0]<262144?'Fits the default 256K window including the reply.':'Uses the 1M window to allow room for the reply.';
+  for(const b of $('presets').children)b.setAttribute("aria-pressed",+b.dataset.index===i);
+  Array.from($('body').children).forEach((tr,k)=>tr.classList.toggle('active',k===i));
+  plot('p',+$('prefill').value);plot('d',+$('decode').value);
+  if(sampled)browserRates(i);
+}
+controls("presets",[[3,'4K'],[6,'32K'],[8,'128K'],[9,'256K'],[10,'512K'],[12,'≈1M']],choose);
+const tabs=[[2,'Optimized'],[1,'Previous'],[0,'Change']];
+if(sampled)tabs.push([3,'Browser']);
+controls("tabs",tabs,v=>{view=v;table();choose(selected)});
+$('length').oninput=e=>choose(+e.target.value);
+$('prefill').onchange=$('decode').onchange=window.onresize=()=>choose(selected);
+table();choose(selected);
+</script>
+</html>

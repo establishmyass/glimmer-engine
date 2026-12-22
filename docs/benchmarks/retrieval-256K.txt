@@ -1,0 +1,13 @@
+Target 261,990 tokens, 23,799 records.
+32,768 of 261,980 in 6.0 s
+65,536 of 261,980 in 13.5 s
+98,304 of 261,980 in 22.9 s
+131,072 of 261,980 in 34.7 s
+163,840 of 261,980 in 48.9 s
+196,608 of 261,980 in 63.8 s
+229,376 of 261,980 in 80.7 s
+261980 'marigold' {'queue_ms': 0.0015400000000000001, 'load_ms': 0.0, 'first_token_ms': 99288.27391199999, 'first_text_ms': 99288.27638200001, 'elapsed_ms': 99344.231214, 'vision_ms': 0.0, 'prompt_ms': 99283.457578, 'sparse_prefill_tokens': 0, 'decode_ms': 55.966572, 'total_ms': 99344.229674, 'prompt_tokens_per_second': 2638.707458331423, 'tokens_per_second': 53.603425987927224, 'draft_blocks': 1, 'lookup_blocks': 0, 'lookup_tokens': 0, 'tokens_per_block': 3.0, 'draft_ms': 15.751401000000001, 'verify_ms': 31.112226} first text 99.29398221700103 elapsed 99.34998999100208
+Grew to 1M with cached_tokens intact in 6.4 ms
+Reused 261,980 tokens, 'marigold', first text in 0.89 ms, total 0.061 s
+Reused 261,970 tokens, 'marigold', first text in 23.44 ms, total 0.080 s
+Used 262,143 input + 1 output positions. No-room request rejected.

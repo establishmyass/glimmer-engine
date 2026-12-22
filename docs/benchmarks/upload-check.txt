@@ -1,0 +1,11 @@
+"model-00001-of-00004.safetensors" 5365308416 pinned verified
+"model-00001-of-00004.safetensors" 32505991 interrupted, partial, pageable verified
+"model-00002-of-00004.safetensors" 5325345792 pinned verified
+"model-00002-of-00004.safetensors" 32505991 interrupted, partial, pageable verified
+"model-00003-of-00004.safetensors" 3674032128 pinned verified
+"model-00003-of-00004.safetensors" 32505991 interrupted, partial, pageable verified
+"model-00004-of-00004.safetensors" 1655198720 pinned verified
+"model-00004-of-00004.safetensors" 32505991 interrupted, partial, pageable verified
+"model.safetensors" 1750399488 pinned verified
+"model.safetensors" 32505991 interrupted, partial, pageable verified
+17770284544 total bytes checked, 591 I/O calls with injected faults

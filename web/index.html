@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#172325">
+  <link rel="icon" href="/glimmer.svg">
+  <link rel="preload" href="/fonts/outfit-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+  <title>Glimmer · Local chat</title>
+  <link rel="stylesheet" href="/vendor/katex/dist/katex.min.css">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/vendor/katex/dist/katex.min.js" defer></script>
+  <script src="/vendor/prism/prism.js" data-manual defer></script>
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+<div id="layout">
+  <button id="shade" aria-label="Close conversations" hidden></button>
+  <aside id="sidebar" aria-label="Conversations">
+    <header class="brand"><img src="/glimmer.svg" alt="" width="35" height="35">Glimmer<button class="icon" id="collapse" data-i="panel" aria-label="Close sidebar"></button></header>
+    <button id="new" class="row"><i data-i="plus"></i>New chat<kbd>Ctrl K</kbd></button>
+    <label class="search row"><i data-i="search"></i><input id="search" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label>
+    <div class="group-head"><span>Conversations</span><button class="icon" id="clear-list" data-i="trash" aria-label="Delete all chats"></button></div>
+    <div id="history"></div>
+    <button id="engine" class="machine">
+      <span class="row"><i data-i="gpu"></i><strong id="device">Local GPU</strong><i data-i="arrow"></i></span>
+      <progress id="vram" max="100" value="0"></progress>
+      <span class="row small"><span id="memory">Checking VRAM…</span><span id="temp"></span></span>
+    </button>
+  </aside>
+  <main id="main" class="empty">
+    <header id="top">
+      <button class="icon" id="expand" data-i="panel" aria-label="Show sidebar"></button>
+      <button id="model" class="row" title="Open engine monitor"><span class="dot" id="status-dot"></span>
+        <span>Muse Glimmer <span class="version">1.5</span></span><span class="badge">30B · INT4</span><i data-i="down"></i>
+      </button>
+      <div class="spacer"></div>
+      <button class="icon" id="export" data-i="export" aria-label="Export chat" hidden></button>
+      <button class="icon" id="theme" data-i="moon" aria-label="Toggle dark mode"></button>
+      <button class="icon" id="settings" data-i="sliders" aria-label="Generation settings"></button>
+    </header>
+    <section id="thread" aria-label="Messages" tabindex="-1" hidden>
+      <div id="entries"></div>
+    </section>
+    <div id="landing">
+      <div id="greeting">
+        <svg id="bloom" viewBox="0 0 240 140" aria-hidden="true">
+          <defs><linearGradient id="spectrum" x1="0" y1=".2" x2=".95" y2=".7">
+            <stop stop-color="#19ac86"/><stop offset=".38" stop-color="#19b9ad"/><stop offset=".66" stop-color="#4496eb"/><stop offset="1" stop-color="#8971ef"/>
+          </linearGradient></defs>
+          <g id="petals" fill="none" stroke="url(#spectrum)" stroke-width=".85"></g>
+        </svg>
+        <h1>What can I help with?</h1>
+      </div>
+      <section id="compose" aria-label="Message composer">
+        <button class="icon" id="jump" data-i="down" aria-label="Jump to latest message" hidden></button>
+        <div id="editing" class="row" hidden>
+          <i data-i="edit"></i><span>Sending this edit starts a new chat</span>
+          <span class="spacer"></span><button id="cancel-edit">Cancel</button>
+        </div>
+        <div id="attachments"></div>
+        <textarea id="prompt" rows="1" placeholder="Message Glimmer…" aria-label="Message Glimmer" autofocus></textarea>
+        <div class="tools row">
+          <input type="file" id="files" multiple hidden accept="image/*,video/*,text/*,.md,.py,.js,.ts,.css,.html,.json,.jsonl,.cpp,.c,.h,.hpp,.cu,.rs,.go,.java,.toml,.yaml,.yml,.csv,.sh,.log">
+          <button class="icon" id="attach" data-i="clip" aria-label="Attach images, video, code or text"></button>
+          <label class="effort row"><i data-i="think"></i><span id="effort-name">Medium</span><i data-i="down"></i>
+            <select id="effort" aria-label="Reasoning effort">
+              <option value="direct">Direct answer</option>
+              <option value="low">Low reasoning</option>
+              <option value="medium" selected>Medium reasoning</option>
+              <option value="high">High reasoning</option>
+              <option value="xhigh">Extra high reasoning</option>
+            </select>
+          </label>
+          <span class="spacer"></span>
+          <span id="counter" aria-live="polite"></span>
+          <button id="send" class="icon" data-i="up" aria-label="Send message" disabled></button>
+        </div>
+      </section>
+      <div id="suggestions">
+        <button class="suggest" data-suggest="code"><i data-i="code"></i>Write code</button>
+        <button class="suggest" data-suggest="media"><i data-i="image"></i>Analyze an image</button>
+        <button class="suggest" data-suggest="ideas"><i data-i="bulb"></i>Brainstorm</button>
+        <button class="suggest" data-suggest="explain"><i data-i="book"></i>Explain a topic</button>
+      </div>
+    </div>
+    <footer><i data-i="lock"></i><span id="privacy">Runs locally · Chats stay in this browser</span></footer>
+    <div id="drop" hidden><span>Drop files to attach</span></div>
+  </main>
+</div>
+<dialog id="drawer" aria-labelledby="drawer-title">
+  <header class="row"><h2 id="drawer-title">Settings</h2><button class="icon close" data-i="close" aria-label="Close"></button></header>
+  <div class="tabs"><button data-tab="tuning">Generation</button><button data-tab="hardware">Engine</button></div>
+  <section id="tuning">
+    <label class="field">System prompt<textarea id="system" rows="4" placeholder="How should Glimmer respond?"></textarea></label>
+    <label class="field">Temperature<output id="temperature-val"></output><input id="temperature" type="range" min="0" max="2" step=".05"></label>
+    <label class="field">Top P<output id="top_p-val"></output><input id="top_p" type="range" min=".05" max="1" step=".01"></label>
+    <div class="pair">
+      <label class="field">Top K<input id="top_k" type="number" min="0" max="202048"></label>
+      <label class="field">Output tokens<input id="max_tokens" type="number" min="1" max="1048576"></label>
+    </div>
+    <div class="pair">
+      <label class="field">Seed<input id="seed" type="number" placeholder="Random" min="-9007199254740991" max="9007199254740991"></label>
+      <label class="field">DFlash-2<select id="draft">
+        <option value="auto">Automatic</option>
+        <option value="on">Always on</option>
+        <option value="off">Off</option>
+      </select></label>
+    </div>
+    <p class="muted">The output limit includes reasoning tokens. Direct answer skips the reasoning step. Set temperature to zero for greedy decoding.</p>
+    <p id="draft-note" class="muted">DFlash-2 proposes several tokens at once. Glimmer checks every prediction before it appears.</p>
+    <button class="action" id="defaults">Restore defaults</button>
+  </section>
+  <section id="hardware" hidden>
+    <h3 id="gpu-name">Local GPU</h3>
+    <div id="metrics"></div>
+    <label class="field">Context window<select id="capacity" disabled>
+      <option value="262144">256K · 262,144 tokens</option>
+      <option value="1048576">1M · 1,048,576 tokens</option>
+      <option id="custom-capacity" hidden disabled></option>
+    </select></label>
+    <p class="muted">Applies to all clients until restart. Each window includes the reply. Filling 1M uses about 3 GiB more GPU memory per chat than filling 256K.</p>
+    <label class="field">Long text prefill<select id="prefill-mode" aria-describedby="prefill-note">
+      <option id="prefill-default" value="server">Server default</option>
+      <option value="full">Full · BF16</option>
+      <option value="fast">Fast · mixed precision</option>
+      <option value="sparse">Sparse · experimental</option>
+    </select></label>
+    <p class="muted" id="prefill-note">Applies to this tab until reload. Fast keeps every key but rounds more values. Sparse skips some keys and can miss facts. Choose Full for reference precision.</p>
+    <div class="pair">
+      <button id="power" class="action primary">Load model</button>
+      <button id="clear" class="action">Clear KV cache</button>
+    </div>
+    <p class="muted" id="state-description">The first request loads the model automatically.</p>
+    <h3>Local API</h3>
+    <div class="endpoint row"><code id="endpoint"></code><button class="icon" id="copy-url" data-i="copy" aria-label="Copy API base URL"></button></div>
+    <p class="muted">Use an OpenAI-compatible client with the model name <code>glimmer</code>. Only this computer can connect.</p>
+    <h3>Last reply</h3>
+    <div id="stats" class="muted">Send a message to see timing and token counts.</div>
+  </section>
+</dialog>
+<dialog id="confirm"><h2 id="confirm-title">Delete chat?</h2><p id="confirm-text"></p>
+  <form method="dialog" class="pair"><button class="action" value="cancel" autofocus>Cancel</button><button class="action danger" value="ok">Delete</button></form>
+</dialog>
+<dialog id="preview"><button class="icon close" data-i="close" aria-label="Close preview"></button><div id="preview-body"></div></dialog>
+<div id="notice" role="status" hidden></div>
+</body>
+</html>

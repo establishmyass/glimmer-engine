@@ -1,0 +1,21 @@
+1,024 completed requests, 1024 length
+Input     31,995,408 tokens, 31,733,357 cached (99.2%), 262,051 new
+Output    57,344 tokens, including 0 reasoning
+Prefill   1,157.6 tok/s over 226.37 request-seconds
+Decode    89.3 tok/s over 630.91 request-seconds
+Queued      p50 739.5 ms, p95 1,456.0 ms (1024)
+First token p50 910.4 ms, p95 1,648.6 ms (1024)
+First text  p50 910.4 ms, p95 1,648.6 ms (1024)
+Cache     8 cold, 727 partial, 289 full prompt hits
+New input on partial hits    727 with 1–128, 0 with 129–2,048, 0 with over 2,048 tokens
+
+Prompt size in tokens (K = 1,024). Rates in tok/s, median delays in ms.
+   Prompt range   Runs  Reused   Prefill    Output    Decode   1st token    1st text
+   >8K to 16K      128   99.1%   1,362.5     4,096     151.3     1,100.3     1,100.3
+  >16K to 32K      512   99.2%   1,308.8    28,672     101.2       966.1       966.1
+  >32K to 64K      256   99.2%     897.1    14,336      85.2       891.5       891.5
+  >64K to 128K     128   99.2%   1,396.7    10,240      62.7        90.5        90.5
+A dash means no measured value. Output includes reasoning.
+
+Rates use rounded log timings. Overlapping requests count separately.
+Use --between with two idle status snapshots for aggregate throughput.

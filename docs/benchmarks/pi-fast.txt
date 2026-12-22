@@ -1,0 +1,5 @@
+Added a 235,006-token registry.
+toolUse {'input': 236273, 'output': 96, 'cacheRead': 0, 'cacheWrite': 0, 'reasoning': 29, 'totalTokens': 236369, 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0, 'total': 0, 'totalFromProvider': False}}
+Tool read {'path': 'build_info.py'}
+stop {'input': 89, 'output': 23, 'cacheRead': 236274, 'cacheWrite': 0, 'reasoning': 7, 'totalTokens': 236386, 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0, 'total': 0, 'totalFromProvider': False}}
+Verified a Pi read and answer in 54.56 s with local prefix reuse.

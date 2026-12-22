@@ -1,0 +1,413 @@
+{
+  "executable_sha256": "7d8f8c16dc5148e2cd46dc0b715b8b232ea189dc63230156ac41b7549c872f46",
+  "source": "nvidia-smi, one observation per second, GPU 0, whole system, MiB. Observations include loading during a test and desktop use. Sub-second peaks can be missed. The live-1m samples begin about 53 s into the run. High utilization means at least 90% GPU use.",
+  "fields": "memory.free,memory.used,power.draw,power.limit,temperature.gpu,utilization.gpu,clocks.current.sm,clocks.current.memory",
+  "groups": [
+    {
+      "case": "live-1m",
+      "samples": 361,
+      "high_utilization_samples": 359,
+      "min_free_mib": 1033,
+      "max_used_mib": 23099,
+      "max_temp_c": 77.55,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.16,
+      "high_utilization_median_sm_mhz": 2175.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "1m",
+      "samples": 504,
+      "high_utilization_samples": 497,
+      "min_free_mib": 1949,
+      "max_used_mib": 22183,
+      "max_temp_c": 78.01,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.12,
+      "high_utilization_median_sm_mhz": 2190.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "shared-1m",
+      "samples": 514,
+      "high_utilization_samples": 509,
+      "min_free_mib": 915,
+      "max_used_mib": 23217,
+      "max_temp_c": 77.75,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.1,
+      "high_utilization_median_sm_mhz": 2190.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "serving",
+      "samples": 72,
+      "high_utilization_samples": 72,
+      "min_free_mib": 5089,
+      "max_used_mib": 19043,
+      "max_temp_c": 74.01,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.16,
+      "high_utilization_median_sm_mhz": 2557.5,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "burst",
+      "samples": 92,
+      "high_utilization_samples": 91,
+      "min_free_mib": 5125,
+      "max_used_mib": 19007,
+      "max_temp_c": 74.84,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 348.93,
+      "high_utilization_median_sm_mhz": 2205.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "burst-5",
+      "samples": 53,
+      "high_utilization_samples": 52,
+      "min_free_mib": 5101,
+      "max_used_mib": 19031,
+      "max_temp_c": 74.64,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.03,
+      "high_utilization_median_sm_mhz": 2205.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "coding",
+      "samples": 29,
+      "high_utilization_samples": 27,
+      "min_free_mib": 6899,
+      "max_used_mib": 17233,
+      "max_temp_c": 75.32,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.36,
+      "high_utilization_median_sm_mhz": 2640.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "agent",
+      "samples": 57,
+      "high_utilization_samples": 56,
+      "min_free_mib": 4605,
+      "max_used_mib": 19527,
+      "max_temp_c": 77.01,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.42,
+      "high_utilization_median_sm_mhz": 2205.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "32k",
+      "samples": 78,
+      "high_utilization_samples": 77,
+      "min_free_mib": 7335,
+      "max_used_mib": 16797,
+      "max_temp_c": 73.95,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 342.79,
+      "high_utilization_median_sm_mhz": 2685.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "64k",
+      "samples": 83,
+      "high_utilization_samples": 82,
+      "min_free_mib": 7231,
+      "max_used_mib": 16901,
+      "max_temp_c": 74.24,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 344.85,
+      "high_utilization_median_sm_mhz": 2670.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "128k",
+      "samples": 100,
+      "high_utilization_samples": 98,
+      "min_free_mib": 7023,
+      "max_used_mib": 17109,
+      "max_temp_c": 76.5,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 348.06,
+      "high_utilization_median_sm_mhz": 2625.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "256k",
+      "samples": 139,
+      "high_utilization_samples": 138,
+      "min_free_mib": 4397,
+      "max_used_mib": 19735,
+      "max_temp_c": 77.18,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.29,
+      "high_utilization_median_sm_mhz": 2550.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "512k",
+      "samples": 232,
+      "high_utilization_samples": 230,
+      "min_free_mib": 3227,
+      "max_used_mib": 20905,
+      "max_temp_c": 77.52,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.17,
+      "high_utilization_median_sm_mhz": 2190.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "768k",
+      "samples": 354,
+      "high_utilization_samples": 352,
+      "min_free_mib": 2059,
+      "max_used_mib": 22073,
+      "max_temp_c": 77.38,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.25,
+      "high_utilization_median_sm_mhz": 2190.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "mixed",
+      "samples": 261,
+      "high_utilization_samples": 260,
+      "min_free_mib": 4245,
+      "max_used_mib": 19887,
+      "max_temp_c": 76.3,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 348.67,
+      "high_utilization_median_sm_mhz": 2655.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "4x256",
+      "samples": 273,
+      "high_utilization_samples": 271,
+      "min_free_mib": 1111,
+      "max_used_mib": 23021,
+      "max_temp_c": 75.93,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.26,
+      "high_utilization_median_sm_mhz": 2190.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "readers",
+      "samples": 50,
+      "high_utilization_samples": 50,
+      "min_free_mib": 4335,
+      "max_used_mib": 19797,
+      "max_temp_c": 75.41,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.01,
+      "high_utilization_median_sm_mhz": 2205.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "overlap64",
+      "samples": 76,
+      "high_utilization_samples": 73,
+      "min_free_mib": 4711,
+      "max_used_mib": 19421,
+      "max_temp_c": 74.95,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 348.99,
+      "high_utilization_median_sm_mhz": 2205.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "file",
+      "samples": 52,
+      "high_utilization_samples": 51,
+      "min_free_mib": 4921,
+      "max_used_mib": 19211,
+      "max_temp_c": 74.67,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.39,
+      "high_utilization_median_sm_mhz": 2265.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "sustained",
+      "samples": 71,
+      "high_utilization_samples": 69,
+      "min_free_mib": 4859,
+      "max_used_mib": 19273,
+      "max_temp_c": 74.9,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.08,
+      "high_utilization_median_sm_mhz": 2295.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "late",
+      "samples": 73,
+      "high_utilization_samples": 73,
+      "min_free_mib": 3611,
+      "max_used_mib": 20521,
+      "max_temp_c": 77.5,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.43,
+      "high_utilization_median_sm_mhz": 2205.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "arrival",
+      "samples": 61,
+      "high_utilization_samples": 60,
+      "min_free_mib": 2069,
+      "max_used_mib": 22063,
+      "max_temp_c": 76.89,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.11,
+      "high_utilization_median_sm_mhz": 2175.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "arrival-large",
+      "samples": 68,
+      "high_utilization_samples": 67,
+      "min_free_mib": 2069,
+      "max_used_mib": 22063,
+      "max_temp_c": 76.95,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.04,
+      "high_utilization_median_sm_mhz": 2190.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "unrestricted",
+      "samples": 43,
+      "high_utilization_samples": 42,
+      "min_free_mib": 7335,
+      "max_used_mib": 16797,
+      "max_temp_c": 74.67,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 338.12,
+      "high_utilization_median_sm_mhz": 2685.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "repetition",
+      "samples": 57,
+      "high_utilization_samples": 56,
+      "min_free_mib": 7421,
+      "max_used_mib": 16711,
+      "max_temp_c": 70.93,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 345.06,
+      "high_utilization_median_sm_mhz": 2670.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "hybrid",
+      "samples": 461,
+      "high_utilization_samples": 461,
+      "min_free_mib": 913,
+      "max_used_mib": 23219,
+      "max_temp_c": 77.84,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.17,
+      "high_utilization_median_sm_mhz": 2175.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "shared-256k",
+      "samples": 126,
+      "high_utilization_samples": 125,
+      "min_free_mib": 4105,
+      "max_used_mib": 20027,
+      "max_temp_c": 76.52,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.23,
+      "high_utilization_median_sm_mhz": 2340.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "live-256k",
+      "samples": 295,
+      "high_utilization_samples": 294,
+      "min_free_mib": 1119,
+      "max_used_mib": 23013,
+      "max_temp_c": 76.7,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 349.31,
+      "high_utilization_median_sm_mhz": 2190.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    },
+    {
+      "case": "coding-clients",
+      "samples": 189,
+      "high_utilization_samples": 188,
+      "min_free_mib": 2891,
+      "max_used_mib": 21241,
+      "max_temp_c": 77.15,
+      "limits_w": [
+        350.0
+      ],
+      "high_utilization_median_board_w": 348.93,
+      "high_utilization_median_sm_mhz": 2565.0,
+      "high_utilization_median_memory_mhz": 11001.0
+    }
+  ]
+}

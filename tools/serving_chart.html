@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glimmer · RTX 4090 serving benchmarks</title>
+<style>
+:root{--ink:#132c29;--muted:#4a635f;--teal:#007263;--line:#d5dfdb;--pale:#e0f2eb;--warm:#a45728;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f4;color:var(--ink);font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1150px;margin:auto;padding:30px clamp(12px,3vw,38px)}
+header,.flex,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,3vw,37px);line-height:1.2;letter-spacing:-.046em;font-weight:680;margin:6px 0}
+h2{font-size:20px;letter-spacing:-.028em;font-weight:650}h3{font-weight:640;font-size:15px}
+p,small{color:var(--muted)}.over{color:var(--teal);font-size:12px;font-weight:740;letter-spacing:.11em;text-transform:uppercase}
+nav{justify-content:start;gap:6px;margin:20px 0 16px}
+button,select{font:inherit;font-weight:590;font-size:14px;background:white;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px 13px;cursor:pointer}
+button[aria-pressed=true],button:hover{background:var(--pale);border-color:#7fb9aa;color:#005849}
+label{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px}
+section{padding:clamp(13px,2vw,23px);margin:15px 0;background:white;border:1px solid var(--line);border-radius:12px;min-width:0}
+#metrics{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:12px;padding:18px 0;margin:16px 0;border-block:1px solid var(--line)}
+b{display:block;font-size:clamp(21px,2.4vw,30px);letter-spacing:-.025em;font-weight:660}
+#metrics div:first-child b{color:var(--teal)}small{font-size:13px}
+#bars,.bar{display:grid;align-items:center;gap:10px}.bar{grid-template-columns:145px 1fr 70px}
+.bar span,.bar strong{font-size:14px}.bar strong{text-align:right}
+.track{background:#f1f5f3;height:18px;border-radius:4px;overflow:hidden}.fill{background:var(--teal);height:100%;border-radius:4px}
+.lanes{display:grid;gap:5px;margin-top:14px}
+.lane{display:grid;grid-template-columns:63px minmax(0,1fr) 78px;gap:8px;align-items:center;font-size:13px;text-align:left;padding:5px 8px;white-space:nowrap}
+.lane .track{display:block;position:relative;background:#ecf0ee}
+.lane .interval{position:absolute;top:0;bottom:0;background:var(--teal)}
+.lane .wait{background:#c37c49}.lane span:last-child{text-align:right}
+.legend{display:inline-block;margin-right:4px;width:10px;height:10px;border-radius:2px}
+.legend.wait{background:#c37c49}.legend.stream{background:var(--teal)}
+.legend.queue,.lane .queue{background:#665691}
+.controls{display:flex;gap:10px;flex-wrap:wrap}
+#queueSummary,#agentSummary{margin-top:10px}
+#note,.note{font-size:13px;margin-top:12px}
+.scroll{overflow-x:auto;margin:12px 0 0}
+table{font-size:14px;border-collapse:collapse;text-align:right;width:100%;white-space:nowrap}
+th,td{padding:9px 14px;border-bottom:1px solid #e1e9e5}th{font-size:12px;color:var(--muted);font-weight:610}
+th:first-child,td:first-child{text-align:left;padding-left:0}td:last-child,th:last-child{padding-right:0}
+tbody tr:last-child td{border:0}.current{color:#00594f;font-weight:670}
+label[hidden]{display:none}a{color:var(--teal)}
+@media(max-width:900px){th:first-child,td:first-child{position:sticky;left:0;background:white;box-shadow:1px 0 var(--line)}}
+@media(max-width:680px){#metrics{grid-template-columns:1fr 1fr}.bar{grid-template-columns:105px 1fr 55px;gap:5px}.bar span,.bar strong{font-size:12px}main{padding-top:16px}button,select{font-size:13px;padding:7px 9px}}
+</style>
+<main>
+<header>
+<div><div class="over">Glimmer &nbsp; / &nbsp; HTTP benchmarks</div>
+<h1>Serving on one RTX 4090</h1></div><small>30B INT4 &nbsp;·&nbsp; DFlash-2 &nbsp;·&nbsp; Fast prefill &nbsp;·&nbsp; 350 W</small>
+</header>
+<p>Choose how many clients are streaming and how much context each one brings.</p>
+<nav id="sizes" aria-label="Clients and input lengths"></nav>
+<section aria-live="polite">
+<div class="flex"><h2>Output across clients</h2>
+<label>Request<select id="phase"><option value="repeat">Repeat prompt</option><option value="edit">Edited ending</option><option value="cold">Cold prompt</option><option value="live" hidden>Join the first read</option></select></label>
+</div>
+<div id="metrics"></div>
+<div id="bars"></div>
+<p id="note"></p>
+</section>
+<section>
+<h2>Individual streams</h2>
+<div class="scroll"><table><thead><tr><th>Task</th><th>Input tokens</th><th>New tokens</th><th>First text p50</th><th>Slowest p95 gap</th><th>Output tok/s</th></tr></thead><tbody id="clients"></tbody></table></div>
+<p class="note">Each rate covers the complete request, including prefill. Streams overlap. Aggregate throughput divides all output tokens by group wall time. Free VRAM is sampled after each group.</p>
+</section>
+<section>
+<div class="flex">
+<h2>One client from 32K to 1M</h2>
+<label>Show<select id="metric">
+<option value="speed">Throughput</option><option value="latency">Latency and retrieval</option>
+</select></label>
+</div>
+<p>Each run starts with an empty cache and a loaded model. The same ledger supplies 72 retrieval questions and eight paired generation tasks.</p>
+<div class="scroll"><table><thead><tr id="soloLabels"></tr></thead><tbody id="single"></tbody></table></div>
+<p id="recall" class="note"></p>
+</section>
+<section>
+<div class="flex">
+<h2>Four coding sessions</h2>
+<label>Run<select id="agentMode"><option value="concurrent">Together</option><option value="serial">One at a time</option></select></label>
+</div>
+<p id="agentSummary" aria-live="polite"></p>
+<div id="lanes" class="lanes" role="group" aria-label="Select a client to see its six tasks"></div>
+<p class="note"><span class="legend wait"></span>Time to tool call or first text &nbsp; <span class="legend stream"></span>Rest of stream</p>
+<p class="note" id="axis"></p>
+<h3 id="agentTitle" style="margin-top:18px"></h3>
+<div class="scroll"><table aria-labelledby="agentTitle"><thead><tr><th>Turn</th><th>Wait for tool</th><th>New input</th><th>Wait for text</th><th>p95 gap</th><th>Reasoning</th><th>Output</th><th>Turn time</th></tr></thead><tbody id="agentTurns"></tbody></table></div>
+<p class="note">Each turn contains two requests. The first asks the model to call read_file. The second returns a synthetic Python file. New input counts uncached tokens in the second request. Output covers both requests and includes reasoning. The tools, answer hashes and token counts matched in both runs.</p>
+</section>
+<section>
+<div class="flex">
+<h2>Four active, five waiting</h2>
+<div class="controls">
+<label>RAM slots<select id="parked"><option value="2">2</option><option value="5" selected>5 (default)</option></select></label>
+<label>Round<select id="trial"><option value="0">Cold start</option><option value="1" selected>First repeat</option><option value="2">Second repeat</option></select></label>
+</div>
+</div>
+<p id="queueSummary" aria-live="polite"></p>
+<div class="lanes" role="group" id="burst" aria-label="Select one of the nine requests"></div>
+<p class="note"><span class="legend queue"></span>Queue &nbsp; <span class="legend wait"></span>Other time to first text &nbsp; <span class="legend stream"></span>Rest of stream</p>
+<h3 id="queueDetails" style="margin-top:12px" aria-live="polite"></h3>
+<p class="note" id="queueAxis"></p>
+</section>
+<p class="note">These synthetic tasks use the local streaming API. Throughput depends on prompt reuse, sampling and how many draft tokens the target accepts. <a href="serving.md">Method and raw data</a></p>
+</main>
+<script>
+const data=__LOGS__;
+const $=id=>document.getElementById(id);
+const integer=n=>n.toLocaleString('en-US');
+const sec=ms=>ms>=1000?(ms/1000).toFixed(2)+' s':ms.toFixed(2)+' ms';
+function node(tag,text='',cls=''){
+  const elem=document.createElement(tag);
+  elem.className=cls;
+  elem.textContent=text;
+  return elem;
+}
+function row(id,values,cls=''){
+  const tr=node('tr','',cls);
+  for(const v of values)tr.append(node('td',v));
+  $(id).append(tr);
+}
+function metric(title,value){
+  const m=node('div');
+  m.append(node('small',title),node('b',value));
+  $('metrics').append(m);
+}
+let selected=2;
+function draw(){
+  [...$('sizes').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===selected));
+  const group=data.sessions[selected];
+  const live=$('phase').querySelector('[value="live"]');
+  live.disabled=live.hidden=!group.live;
+  if(!group[$('phase').value])$('phase').value='cold';
+  const phase=$('phase').value;
+  const sample=group[phase],repeat=phase==='repeat';
+  $('phase').querySelector('[value="cold"]').textContent=group.origin?'Start 3 branches':'Cold prompt';
+  $('metrics').replaceChildren();
+  metric('Aggregate tok/s',sample.speed.toFixed(1));
+  metric('Median first text',sec(sample.first));
+  metric('Slowest first text',sec(sample.last));
+  metric('Input reused',sample.reuse>.9999&&sample.reuse<1?'>99.99%':(100*sample.reuse).toFixed(2)+'%');
+  const bars=[[phase==='live'?'One shared read':'Current build',sample.speed,'var(--teal)']];
+  if(phase==='live'&&group.independent)bars.push(['Separate reads',group.independent.speed,'var(--warm)']);
+  if(repeat&&group.serial)bars.push(['Current, serial',group.serial.speed,'#63827b']);
+  if(repeat&&group.previous)bars.push(['Previous build',group.previous.speed,'var(--warm)']);
+  const max=Math.max(...bars.map(b=>b[1]));
+  $('bars').replaceChildren();
+  for(const [name,speed,color] of bars){
+    const track=node('div','','track'),fill=node('div','','fill'),line=node('div','','bar');
+    fill.style.width=100*speed/max+'%';
+    fill.style.background=color;
+    track.append(fill);
+    line.append(node('span',name),track,node('strong',speed.toFixed(1)));
+    $('bars').append(line);
+  }
+  let details=integer(sample.output)+' tokens in '+sample.seconds.toFixed(2)+' s over '+sample.rounds+
+    (sample.rounds===1?' round. ':' rounds. ')+integer(sample.kv-sample.shared)+' MiB of physical KV and at least '+integer(sample.free)+' MiB free after the rounds.';
+  if(group.origin){
+    details+=' Sharing the document saved '+integer(sample.shared)+' MiB across the four sessions.';
+    if(phase==='cold')details+=' Three clients reused an idle source prompt. Its initial request took '+group.origin.seconds.toFixed(2)+' s and is timed separately.';
+    if(phase==='live'){
+      details+=' Three clients joined as the first began reading. Group time includes the entire initial prefill. Individual clocks start when each request is sent.';
+      if(group.independent)details+=' Reading the same ledger four times took '+group.independent.seconds.toFixed(2)+' s.';
+      else details+=' Four unrelated million-token histories exceed the available VRAM.';
+    }
+  }
+  if(repeat&&group.serial)details+=' The serial control keeps every prompt cached and serves one request at a time.';
+  if(repeat&&group.previous)details+=' The previous build reused '+(100*group.previous.reuse).toFixed(1)+'% of the input across two rounds.';
+  if(phase==='edit')details+=' Each client sends a new suffix, then a serial replay checks the reply outside the timed group.';
+  if(phase==='cold'&&!group.origin)details+=' All clients start with empty prompt caches and resident model weights.';
+  $('note').textContent=details;
+  $('clients').replaceChildren();
+  for(const c of sample.clients){
+    const fresh=c.new[0]===c.new[1]?integer(c.new[0]):c.new.map(integer).join('–');
+    row('clients',[c.task,integer(c.prompt),fresh,sec(c.first),sec(c.gap),c.rate.toFixed(1)]);
+  }
+}
+data.sessions.forEach((s,i)=>{
+  const button=node('button',s.title);
+  button.onclick=()=>{selected=i;draw()};
+  $('sizes').append(button);
+});
+$('phase').onchange=draw;
+draw();
+function drawSingle(){
+  const speed=$('metric').value==='speed';
+  const columns=speed?['Prefill','Input tok/s','Draft off','Auto','Greedy code','Sampled']:
+    ['Follow-up','Repeat','p95 gap','Right numbers','Exact strings'];
+  $('soloLabels').replaceChildren(...['Window','Build','Input tokens',...columns].map(name=>node('th',name)));
+  $('single').replaceChildren();
+  for(const pair of data.long){
+    for(const r of pair){
+      const current=r.mode==='final';
+      const values=speed?[r.seconds.toFixed(2)+' s',integer(Math.round(r.rate)),r.off.toFixed(1),
+        r.decode.toFixed(1),r.code.toFixed(1),r.sampled.toFixed(1)]:
+        [sec(r.first),sec(r.repeat),sec(r.gap),r.numeric+'/'+r.total,r.exact+'/'+r.total];
+      row('single',[r.level,current?'Current':'Previous',integer(r.tokens),...values],current?'current':'');
+    }
+  }
+  $('recall').textContent=speed?
+    'The last four columns show decode tok/s. Auto combines all eight tasks. Greedy code and sampled responses are two subsets with automatic drafting. The previous build was measured at 256K and 1M.':
+    'Follow-up and repeat show median time to first text after changing the question or reusing the whole prompt. The gap column is the median p95 interval between text events with automatic drafting. All 144 answers matched the previous build at 256K and 1M.';
+}
+$('metric').onchange=drawSingle;
+drawSingle();
+const limit=Math.max(data.coding.concurrent.ms,data.coding.serial.ms);
+let client=0;
+function agentDetails(){
+  const events=data.coding[$('agentMode').value].clients[client];
+  [...$('lanes').children].forEach((b,i)=>b.setAttribute('aria-pressed',client===i));
+  $('agentTitle').textContent='Client '+(client+1)+' · '+integer(events[0].prompt)+' to '+integer(events.at(-1).prompt)+' prompt tokens';
+  $('agentTurns').replaceChildren();
+  for(let i=0;i<events.length;i+=2){
+    const tool=events[i],answer=events[i+1];
+    row('agentTurns',[1+i/2,sec(tool.first),integer(answer.new),sec(answer.first),sec(answer.gap),
+      integer(tool.reasoning+answer.reasoning),integer(tool.tokens+answer.tokens),sec(answer.end-tool.start)]);
+  }
+}
+function interval(track,start,end,limit,extra=''){
+  const block=node('span','','interval '+extra);
+  block.style.left=100*start/limit+'%';
+  block.style.width=100*(end-start)/limit+'%';
+  track.append(block);
+}
+function drawAgents(){
+  const current=data.coding[$('agentMode').value];
+  $('agentSummary').textContent=integer(current.tokens)+' output tokens in '+sec(current.ms)+' across 48 requests. Median wait for a follow-up tool call was '+sec(current.tool)+' and for answer text was '+sec(current.answer)+'.';
+  $('axis').textContent='Both runs use a 0 to '+sec(limit)+' scale. Each label shows the time from group start to the client’s last response. Choose a client to inspect its requests.';
+  $('lanes').replaceChildren();
+  current.clients.forEach((events,i)=>{
+    const lane=node('button','','lane'),track=node('span','','track');
+    track.setAttribute('aria-hidden',true);
+    for(const e of events){
+      interval(track,e.start,e.start+e.first,limit,'wait');
+      interval(track,e.start+e.first,e.end,limit);
+    }
+    lane.append(node('span','Client '+(i+1)),track,node('span',sec(events.at(-1).end)));
+    lane.onclick=()=>{client=i;agentDetails()};
+    $('lanes').append(lane);
+  });
+  agentDetails();
+}
+$('agentMode').onchange=drawAgents;
+drawAgents();
+let selectedRequest=0;
+function drawQueue(){
+  const index=$('trial').value;
+  const current=data.burst[$('parked').value][index];
+  const max=Math.max(...[2,5].map(r=>data.burst[r][index].duration));
+  $('queueSummary').textContent='Nine 24K documents in '+sec(current.duration)+', '+
+    current.rate.toFixed(1)+' output tok/s. '+(current.reuse*100).toFixed(1)+'% of input reused. '+
+    integer(current.ram)+' MiB of parked prompts after this round.';
+  $('queueAxis').textContent='Each bar starts when that client sends its request. Both RAM settings use a 0 to '+
+    sec(max)+' scale for this round. Select a client to see its cache source and wait times.';
+  function details(){
+    const r=current.clients[selectedRequest];
+    const reuse=r.cached?integer(r.cached)+' tokens reused from '+(r.restored?'RAM':'GPU'):'no cache hit';
+    [...$('burst').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===selectedRequest));
+    $('queueDetails').textContent='Client '+(selectedRequest+1)+' · '+integer(r.prompt)+' input tokens · '+reuse+
+       ' · Queued '+sec(r.queue)+' · First text '+sec(r.first);
+  }
+  $('burst').replaceChildren();
+  current.clients.forEach((r,i)=>{
+    const lane=node('button','','lane'),track=node('span','','track');
+    track.setAttribute('aria-hidden',true);
+    interval(track,0,r.queue,max,'queue');
+    interval(track,r.queue,r.first,max,'wait');
+    interval(track,r.first,r.end,max);
+    lane.append(node('span','Client '+(i+1)),track,node('span',sec(r.end)));
+    lane.onclick=()=>{selectedRequest=i;details()};
+    $('burst').append(lane);
+  });
+  details();
+}
+$('parked').onchange=$('trial').onchange=drawQueue;
+drawQueue();
+</script>
+</html>
