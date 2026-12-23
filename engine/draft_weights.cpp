@@ -3,19 +3,21 @@
 
 namespace glimmer::draft {
 Model::Model(const fs::path& root, bool inspect) : store(root, WeightSet::Draft, inspect) {
-  const auto cfg = Json::parse(read_file(root / "config.json"));
-  const auto& d = cfg.at("dflash_config");
-  check(cfg["architectures"][0] == "DFlash2DraftModel" && cfg["num_hidden_layers"] == Depth &&
-            cfg["hidden_size"] == Hidden && cfg["intermediate_size"] == FF &&
-            cfg["num_key_value_heads"] == 8 && cfg["num_attention_heads"] == Heads &&
-            cfg["head_dim"] == Dim && cfg["sliding_window"] == Window && cfg["vocab_size"] == Vocab &&
-            cfg["rms_norm_eps"] == 1e-5 && cfg["is_causal"] == false &&
-            cfg["rope_parameters"]["rope_theta"] == 500000 &&
-            cfg["quantization_config"]["group_size"] == 256 && d["block_size"] == BlockSize &&
-            d["mask_token_id"] == Mask && d["conv_group_size"] == 16 && d["conv_kernel_size"] == 2 &&
-            d["selector_rank"] == Rank && d["selector_top_k"] == Top &&
-            d["target_layer_ids"] == Json::Array{1, 13, 25, 37, 49},
-        "Incompatible DFlash-2 assistant");
+  if (!store.is_gguf()) {
+    const auto cfg = Json::parse(read_file(root / "config.json"));
+    const auto& d = cfg.at("dflash_config");
+    check(cfg["architectures"][0] == "DFlash2DraftModel" && cfg["num_hidden_layers"] == Depth &&
+              cfg["hidden_size"] == Hidden && cfg["intermediate_size"] == FF &&
+              cfg["num_key_value_heads"] == 8 && cfg["num_attention_heads"] == Heads &&
+              cfg["head_dim"] == Dim && cfg["sliding_window"] == Window && cfg["vocab_size"] == Vocab &&
+              cfg["rms_norm_eps"] == 1e-5 && cfg["is_causal"] == false &&
+              cfg["rope_parameters"]["rope_theta"] == 500000 &&
+              cfg["quantization_config"]["group_size"] == 256 && d["block_size"] == BlockSize &&
+              d["mask_token_id"] == Mask && d["conv_group_size"] == 16 && d["conv_kernel_size"] == 2 &&
+              d["selector_rank"] == Rank && d["selector_top_k"] == Top &&
+              d["target_layer_ids"] == Json::Array{1, 13, 25, 37, 49},
+          "Incompatible DFlash-2 assistant");
+  }
   auto conv = [&](std::string name) {
     return Conv{store.tensor<BF>(name + ".base_kernel", {2, 2, Hidden}),
                 store.tensor<BF>(name + ".kernel_projection.weight", {Coeff, Hidden})};

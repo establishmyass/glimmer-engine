@@ -52,7 +52,9 @@ const char* help = R"HELP(Glimmer · native INT4 inference on the RTX 4090
   --fast-prefill         INT8/FP8 global attention for long text (on for serve)
   --no-fast-prefill      Use reference prefill precision
   --sparse-prefill       Experimental key selection, may miss details
-  --model DIR            Muse Glimmer 1.5 30B INT4 directory
+  -m, --model PATH       INT4 safetensors dir, GGUF dir, or INT4-Q4_K .gguf file
+  --gguf                 Use nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF (INT4 QAT)
+  --mmproj FILE          Optional INT4 vision projector .gguf (auto-detected in dir)
   --host IPV4            Listen address (default 0.0.0.0, all IPv4 interfaces)
   --port N               HTTP port (default 8080). Use a trusted network.
   --parallel N           Concurrent sequences, 1 to 4 (default 4, allocated on demand)
@@ -64,7 +66,7 @@ const char* help = R"HELP(Glimmer · native INT4 inference on the RTX 4090
   --idle-cache           Keep one long text prefix in RAM across idle GPU release
   --ram-cache            Keep one displaced long text prompt in RAM during chat switches
   --draft MODE           auto, on or off (default auto)
-  --draft-model DIR      Optional matched INT4 assistant directory
+  --draft-model PATH     Optional matched INT4 assistant dir or dflash .gguf file
   --no-graph             Disable CUDA graph replay
   --json                 Write a JSON response with timings
   -q, --quiet            Suppress progress and timing information
@@ -132,8 +134,12 @@ struct Args {
         config.draft = next();
       else if (arg == "--draft-model")
         config.draft_root = next();
-      else if (arg == "--model")
+      else if (arg == "--mmproj")
+        config.vision_root = next();
+      else if (arg == "--model" || arg == "-m")
         config.root = next();
+      else if (arg == "--gguf")
+        config.root = gguf_model_path();
       else if (arg == "--context")
         config.context = context_length(next());
       else if (arg == "--batch")
@@ -221,8 +227,8 @@ Json message(const std::string& role, const std::string& content) {
 }
 void describe(const Runtime& engine) {
   auto m = engine.memory();
-  std::cerr << ModelId << " · " << m.device << " · " << engine.config().context << " context · "
-            << (m.free >> 20) << " MiB free\n";
+  std::cerr << engine.config().model_id() << " · " << m.device << " · " << engine.config().context
+            << " context · " << (m.free >> 20) << " MiB free\n";
 }
 bool read_chat(std::string& text, bool tty) {
 #ifdef GLIMMER_USE_EDITLINE

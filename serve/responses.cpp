@@ -102,7 +102,8 @@ void responses_input(Json& req) {
   req["messages"] = std::move(messages);
 }
 
-Responses::Responses(Client& client, const Json& request, std::string id, int64_t created)
+Responses::Responses(Client& client, const Json& request, std::string id, int64_t created,
+                     std::string_view model_id)
     : client_(client), message_id_("msg_" + id), stream_(request.value("stream", false)) {
   response_ =
       Json{{"id", "resp_" + id},
@@ -112,7 +113,7 @@ Responses::Responses(Client& client, const Json& request, std::string id, int64_
            {"status", "in_progress"},
            {"error", nullptr},
            {"incomplete_details", nullptr},
-           {"model", ModelId},
+           {"model", std::string(model_id)},
            {"output", Json::array()},
            {"usage", nullptr},
            {"store", false},

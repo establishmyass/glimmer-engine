@@ -4,6 +4,7 @@
 #include <iostream>
 #include <syncstream>
 
+#include "gguf.h"
 #include "http.h"
 
 namespace glimmer {
@@ -298,7 +299,7 @@ void EnginePool::load() {
   state = Loading;
   auto start = Clock::now();
   try {
-    std::osyncstream(std::cerr) << "Loading " << ModelId << " with " << capacity.load()
+    std::osyncstream(std::cerr) << "Loading " << config.model_id() << " with " << capacity.load()
                                 << " tokens...\n";
     models = std::make_shared<AuxiliaryModels>();
     Slot& first = slots[0];
@@ -315,8 +316,8 @@ void EnginePool::load() {
       publish(first);
       publish_ram();
     }
-    std::osyncstream(std::cerr) << ModelId << " loaded on " << first.engine->memory().device << " in "
-                                << seconds(start) << " s.\n";
+    std::osyncstream(std::cerr) << config.model_id() << " loaded on " << first.engine->memory().device
+                                << " in " << seconds(start) << " s.\n";
     state = Loaded;
     std::lock_guard guard(lock);
     last_use = Clock::now();
@@ -771,8 +772,8 @@ void EnginePool::report(Json& out) {
   out["idle_cache_bytes"] = int64_t(idle_bytes);
   out["vision_loaded"] = vision;
   out["draft_loaded"] = draft;
-  out["draft_available"] = !failed && config.draft != "off" && config.batch >= BlockSize &&
-                           fs::exists(config.draft_root / "model.safetensors");
+  out["draft_available"] =
+      !failed && config.draft != "off" && config.batch >= BlockSize && has_draft_checkpoint(config.draft_root);
 }
 
 }  // namespace glimmer

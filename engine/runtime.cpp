@@ -8,16 +8,34 @@
 #include <fstream>
 #include <iterator>
 
+#include "gguf.h"
 #include "transfer.h"
 
 namespace glimmer {
+std::string RuntimeConfig::model_id() const {
+  if (!is_gguf_target(root)) return ModelId;
+  auto file = resolve_gguf_path(root, WeightSet::Text, false);
+  return file.empty() ? std::string(ModelId) : file.stem().string();
+}
 void RuntimeConfig::normalize() {
   check(context > 0 && context <= MaxContext, "Context must be between 1 and 1048576");
   check(batch > 0 && batch <= MaxBatch, "Prompt batch must be between 1 and 2048");
   check(draft == "auto" || draft == "on" || draft == "off", "Expected --draft auto, on or off");
-  check(!root.empty(), "Specify the path to the INT4 checkpoint");
+  check(!root.empty(), "Specify the path to the INT4 checkpoint or GGUF model");
   root = fs::weakly_canonical(root);
-  if (draft_root.empty()) draft_root = root.parent_path() / (std::string(ModelId) + "-assistant");
+  const bool gguf = is_gguf_target(root);
+  const fs::path dir = fs::is_directory(root) ? root : root.parent_path();
+  if (vision_root.empty()) {
+    vision_root = gguf ? resolve_gguf_path(dir, WeightSet::Vision, false) : root;
+  } else {
+    vision_root = fs::weakly_canonical(vision_root);
+  }
+  if (draft_root.empty()) {
+    draft_root = gguf ? resolve_gguf_path(dir, WeightSet::Draft, false)
+                      : root.parent_path() / (std::string(ModelId) + "-assistant");
+  } else {
+    draft_root = fs::weakly_canonical(draft_root);
+  }
 }
 namespace {
 constexpr int CheckpointStride = 8192, CheckpointCount = 16;

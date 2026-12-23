@@ -22,6 +22,7 @@ add_library(core STATIC
   engine/dense.cu
   engine/draft.cu
   engine/draft_weights.cpp
+  engine/gguf.cpp
   engine/pages.cpp
   engine/residual.cu
   engine/selection.cu
@@ -75,6 +76,7 @@ if(BUILD_TESTING)
     add_test(NAME ${name} COMMAND ${target})
   endfunction()
   glimmer_test(checkpoint glimmer-check check)
+  glimmer_test(gguf glimmer-gguf gguf)
   glimmer_test(tokenizer glimmer-tokenizer tokenizer)
   glimmer_test(chat glimmer-chat-test chat)
   glimmer_test(sampling glimmer-sampling sampling)

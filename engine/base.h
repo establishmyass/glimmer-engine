@@ -16,11 +16,27 @@ inline double seconds(Clock::time_point start) {
 inline void check(bool condition, std::string_view message) {
   if (!condition) throw std::runtime_error(std::string(message));
 }
+inline constexpr char ModelId[] = "Muse-Glimmer-1.5-30B-INT4";
+inline constexpr char GgufRepo[] = "nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF";
+inline constexpr char GgufMainFile[] = "Muse-Glimmer-1.5-30B-Unbound-INT4-Q4_K.gguf";
+inline constexpr char GgufVisionFile[] = "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf";
+inline constexpr char GgufDraftFile[] = "dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf";
+inline fs::path gguf_model_path() {
+  if (const char* root = std::getenv("MODEL_ROOT"); root && *root)
+    return fs::path(root) / "GGUF" / GgufRepo;
+  const char* home = std::getenv("HOME");
+  check(home && *home, "Set HOME, MODEL_ROOT, or GLIMMER_MODEL to locate the checkpoint");
+  return fs::path(home) / "Models/GGUF" / GgufRepo;
+}
 inline fs::path model_path() {
   if (const char* dir = std::getenv("GLIMMER_MODEL"); dir && *dir) return dir;
   const char* home = std::getenv("HOME");
   check(home && *home, "Set HOME or GLIMMER_MODEL to locate the checkpoint");
-  return fs::path(home) / "Models/meta-models/Muse-Glimmer-1.5-30B-INT4";
+  auto sf = fs::path(home) / "Models/meta-models/Muse-Glimmer-1.5-30B-INT4";
+  if (fs::exists(sf)) return sf;
+  auto gg = gguf_model_path();
+  if (fs::exists(gg)) return gg;
+  return sf;
 }
 inline std::string read_file(const fs::path& path, size_t limit = 64u << 20) {
   std::ifstream in(path, std::ios::binary | std::ios::ate);
@@ -42,5 +58,4 @@ inline constexpr int MaxBatch = 2048, BlockSize = 16, FeatureCount = 5;
 inline constexpr int MaxVerify = 32;
 // A verified verbatim span has no tree or branch storage.
 inline constexpr int MaxLookup = 128;
-inline constexpr char ModelId[] = "Muse-Glimmer-1.5-30B-INT4";
 }  // namespace glimmer

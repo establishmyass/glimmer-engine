@@ -1,6 +1,6 @@
 # Glimmer
 
-Native C++20/CUDA inference engine and local OpenAI-compatible server for **Muse Glimmer 1.5 30B** (text, image, and video) on a single **NVIDIA RTX 4090** (SM 8.9). Reads Meta's packed INT4 safetensors directly with zero Python or PyTorch runtime dependencies, and ships with a built-in browser chat UI and interactive terminal CLI.
+Native C++20/CUDA inference engine and local OpenAI-compatible server for **Muse Glimmer 1.5 30B** (text, image, and video) on a single **NVIDIA RTX 4090** (SM 8.9). Reads Meta's packed INT4 safetensors or uniform Meta INT4 QAT GGUF files (including [`nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF`](https://huggingface.co/nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF)) directly with zero Python or PyTorch runtime dependencies, and ships with a built-in browser chat UI and interactive terminal CLI.
 
 ## Highlights
 
@@ -53,27 +53,33 @@ Each row starts from an empty prompt cache with the model loaded. Mixed decode a
 
 ### 2. Download Models
 
-Run `./download.sh` (requires Bash, `curl`, `flock`, `sha256sum`, and Python 3). Files are verified against the [pinned SHA-256 manifests](reference/) and saved under `~/Models/meta-models/` by default (override with `MODEL_ROOT`).
+Run `./download.sh` (requires Bash, `curl`, `flock`, `sha256sum`, and Python 3). Files are verified against the [pinned SHA-256 manifests](reference/) and saved under `~/Models/` by default (override with `MODEL_ROOT`).
 
 ```bash
-./download.sh int4       # Required: Muse-Glimmer-1.5-30B-INT4
-./download.sh assistant  # Optional: DFlash-2 speculative draft model
+# Option A: Official Meta INT4 safetensors + DFlash-2 assistant
+./download.sh int4
+./download.sh assistant
+
+# Option B: Unbound Meta INT4 QAT GGUF suite (text INT4-Q4_K + INT4 mmproj + INT4 DFlash-2)
+./download.sh gguf
 ```
 
-| Snapshot | Size | Role |
+| Snapshot / File | Size | Role |
 | :--- | ---: | :--- |
-| [Muse-Glimmer-1.5-30B-INT4](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4) | 13.38 GiB text + 1.54 GiB vision | Required runtime weights (vision loads on demand) |
-| [Muse-Glimmer-1.5-30B-INT4-assistant](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4-assistant) | 1.63 GiB | Optional DFlash-2 assistant for speculative decoding |
+| [Muse-Glimmer-1.5-30B-INT4](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4) | 13.38 GiB text + 1.54 GiB vision | Official INT4 safetensors (vision loads on demand) |
+| [Muse-Glimmer-1.5-30B-INT4-assistant](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-INT4-assistant) | 1.63 GiB | Official DFlash-2 safetensors assistant |
+| [Muse-Glimmer-1.5-30B-Unbound-GGUF](https://huggingface.co/nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF) (`INT4-Q4_K` + `mmproj` + `dflash`) | 14.61 + 1.55 + 1.75 GiB | Meta INT4 QAT uniform `Q4_K` GGUF suite (unpacked on load to native 13.38 GiB VRAM layout; also `gguf-text`, `gguf-vision`, `gguf-assistant`) |
 | [Muse-Glimmer-1.5-30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B) | 55.46 GiB | Optional BF16 CPU reference (`./download.sh bf16`) |
 
-To load from a custom location, set `GLIMMER_MODEL` or pass `--model <dir>` and `--draft-model <dir>`.
+To load from a custom location, set `GLIMMER_MODEL` or pass `-m`/`--model <dir-or-.gguf>`, `--mmproj <file.gguf>`, and `--draft-model <dir-or-.gguf>`.
 
 ### 3. Build & Run
 
 `./run-glimmer.sh` automatically configures and builds `build/glimmer` in Release mode, loads the INT4 model, and starts the server in the foreground on `0.0.0.0:8080` with fast prefill and automatic drafting enabled:
 
 ```bash
-./run-glimmer.sh
+./run-glimmer.sh          # Default safetensors (or GGUF if only GGUF is installed)
+./run-glimmer.sh --gguf   # Serve nokeepai/Muse-Glimmer-1.5-30B-Unbound-GGUF (INT4-Q4_K)
 ```
 
 Or build and run the C++ test suite explicitly:
@@ -113,6 +119,8 @@ ctest --test-dir build --output-on-failure
 | Flag | Default | Description |
 | :--- | :--- | :--- |
 | `--host <ip>` / `--port <n>` | `0.0.0.0` / `8080` | Bind address and TCP port |
+| `--gguf` / `-m`, `--model <path>` | auto | Select Unbound INT4 QAT GGUF suite, custom `.gguf` file, or checkpoint directory |
+| `--mmproj <file>` / `--draft-model <path>` | auto | Override vision `mmproj` `.gguf` or DFlash-2 assistant `.gguf` / directory |
 | `--context <size>` | `256K` | Context window (`256K`, `1M`, or exact token count up to `1048576`) |
 | `--parallel <1..4>` / `--queue <0..64>` | `4` / `5` | Max concurrent active text sessions and waiting queue depth |
 | `--no-fast-prefill` | off | Default to exact reference BF16 prefill attention |

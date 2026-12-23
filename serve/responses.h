@@ -9,7 +9,8 @@ void responses_input(Json& request);
 
 class Responses {
  public:
-  Responses(Client& client, const Json& request, std::string id, int64_t created);
+  Responses(Client& client, const Json& request, std::string id, int64_t created,
+            std::string_view model_id = ModelId);
   void begin();
   void text(std::string_view delta);
   void finish(const Result& result);

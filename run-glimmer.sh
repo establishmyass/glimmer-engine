@@ -67,7 +67,7 @@ record_pid() {
 }
 
 case "${1:-}" in
-    ""|--host|--port|--context|--parallel|--queue|--ram-slots|--ram-cache|--idle-cache|--no-paged-kv|--fast-prefill|--no-fast-prefill|--start-unloaded|--idle-timeout)
+    ""|--host|--port|--context|--parallel|--queue|--ram-slots|--ram-cache|--idle-cache|--no-paged-kv|--fast-prefill|--no-fast-prefill|--start-unloaded|--idle-timeout|--gguf|--model|-m|--mmproj|--draft-model|--draft)
         set -- serve "$@" ;;
 esac
 action=$1

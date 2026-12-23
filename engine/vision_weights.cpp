@@ -2,14 +2,17 @@
 #include "vision.h"
 namespace glimmer::vision {
 Model::Model(const fs::path& root, bool inspect_only) : store(root, WeightSet::Vision, inspect_only) {
-  auto config = Json::parse(read_file(root / "config.json"));
-  const auto& v = config.at("vision_config");
-  check(v["use_ij_pos_encoding"] == true && v["video_compression_ratio"] == 4 &&
-            v["hidden_size"] == Width && v["intermediate_size"] == Inner &&
-            v["num_attention_heads"] == 16 && v["num_hidden_layers"] == Depth && v["patch_size"] == 14 &&
-            v["merge_size"] == 2 && v["patch_temporal"] == 2 && v["pos_emb_height"] == 32 &&
-            v["pos_emb_width"] == 32,
-        "Expected the Glimmer 1.5 vision encoder");
+  Json v;
+  if (!store.is_gguf()) {
+    auto config = Json::parse(read_file(root / "config.json"));
+    v = config.at("vision_config");
+    check(v["use_ij_pos_encoding"] == true && v["video_compression_ratio"] == 4 &&
+              v["hidden_size"] == Width && v["intermediate_size"] == Inner &&
+              v["num_attention_heads"] == 16 && v["num_hidden_layers"] == Depth && v["patch_size"] == 14 &&
+              v["merge_size"] == 2 && v["patch_temporal"] == 2 && v["pos_emb_height"] == 32 &&
+              v["pos_emb_width"] == 32,
+          "Expected the Glimmer 1.5 vision encoder");
+  }
   auto affine = [&](const std::string& name, size_t m, size_t k, bool small) {
     auto s = name + ".weight";
     return Affine{small ? store.tensor<unsigned char>(s + "_packed", {m, k / 2}) : nullptr,
@@ -30,8 +33,9 @@ Model::Model(const fs::path& root, bool inspect_only) : store(root, WeightSet::V
   pre = norm(p + "ln_pre");
   post = norm(p + "ln_post");
   for (int i = 0; i < Depth; ++i) {
-    check(v["layer_types"][i] == ((i % 4 == 3 || i == 49) ? "full_attention" : "window_attention"),
-          "Incompatible vision attention schedule");
+    if (!store.is_gguf())
+      check(v["layer_types"][i] == ((i % 4 == 3 || i == 49) ? "full_attention" : "window_attention"),
+            "Incompatible vision attention schedule");
     auto prefix = p + "layers." + std::to_string(i) + ".";
     auto& b = layers[i];
     b.first = norm(prefix + "norm1");

@@ -23,7 +23,9 @@ struct RuntimeConfig {
   bool idle_cache = false, ram_cache = false;
   bool paged_kv = false;
   std::string draft = "auto";
+  fs::path vision_root;
   fs::path draft_root;
+  std::string model_id() const;
   void normalize();
 };
 struct Memory {

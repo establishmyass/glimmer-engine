@@ -1,12 +1,24 @@
 #include "vision.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
+#include "gguf.h"
 using namespace glimmer;
 int main(int argc, char** argv) try {
-  vision::Model model(model_path());
+  fs::path root = model_path();
+  int argi = 1;
+  if (const char* env = std::getenv("GLIMMER_VISION_MODEL"); env && *env) root = env;
+  if (argi < argc && std::string_view(argv[argi]) == "--gguf") {
+    root = resolve_gguf_path(gguf_model_path(), WeightSet::Vision, true);
+    ++argi;
+  } else if (argi + 1 < argc && std::string_view(argv[argi]) == "--model") {
+    root = argv[argi + 1];
+    argi += 2;
+  }
+  vision::Model model(root);
   Stream stream;
-  bool binary = argc > 1;
+  bool binary = argi < argc;
   for (bool video : {false, true}) {
     constexpr int width = 504, height = 112;
     std::vector<unsigned char> first(width * height * 3), second(first.size());
@@ -21,12 +33,12 @@ int main(int argc, char** argv) try {
     Buffer<BF> features(frames.count() * Hidden);
     auto start = Clock::now();
     vision::Trace trace;
-    if (argc > 2)
+    if (argi + 1 < argc)
       trace = [&](int id, const BF* ptr, size_t n) {
         std::vector<BF> data(n);
         GPU(cudaMemcpyAsync(data.data(), ptr, n * sizeof(BF), cudaMemcpyDeviceToHost, stream));
         stream.sync();
-        std::ofstream f(std::string(argv[2]) + (video ? "/video" : "/image") + std::to_string(id),
+        std::ofstream f(std::string(argv[argi + 1]) + (video ? "/video" : "/image") + std::to_string(id),
                         std::ios::binary);
         f.write(reinterpret_cast<const char*>(data.data()), data.size() * sizeof(BF));
       };

@@ -18,9 +18,12 @@ class Weights {
   std::vector<Buffer<unsigned char>> shards_;
   std::vector<std::array<uint64_t, 5>> revisions_;
   std::unordered_map<std::string, Tensor> tensors_;
+  bool gguf_ = false;
+  void load_gguf(const fs::path& root, WeightSet set, bool inspect_only);
 
  public:
   explicit Weights(const fs::path& root, WeightSet set, bool inspect_only = false);
+  bool is_gguf() const { return gguf_; }
   template <class T>
   const T* tensor(const std::string& name, std::initializer_list<size_t> shape) const {
     auto it = tensors_.find(name);

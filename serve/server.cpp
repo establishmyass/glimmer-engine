@@ -30,17 +30,25 @@ namespace {
 using namespace std::chrono_literals;
 // Use the same names for model discovery and inference. Some SDKs
 // URL-encode a repository slash when fetching an individual model.
-bool known_model(std::string name) {
+bool known_model(std::string name, std::string_view active) {
   if (name.size() > 128) return false;
-  for (char& c : name) c = std::tolower(static_cast<unsigned char>(c));
+  auto lower = [](std::string s) {
+    for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+  };
+  name = lower(std::move(name));
   std::string_view id = name;
   if (id == "glimmer") return true;
-  for (std::string_view prefix : {"meta-models/", "meta-models%2f"})
+  for (std::string_view prefix : {"meta-models/", "meta-models%2f", "nokeepai/", "nokeepai%2f"})
     if (id.starts_with(prefix)) {
       id.remove_prefix(prefix.size());
       break;
     }
-  return id == "muse-glimmer-1.5-30b" || id == "muse-glimmer-1.5-30b-int4";
+  if (id.ends_with(".gguf")) id.remove_suffix(5);
+  if (id == lower(std::string(active))) return true;
+  return id == "muse-glimmer-1.5-30b" || id == "muse-glimmer-1.5-30b-int4" ||
+         id == "muse-glimmer-1.5-30b-unbound" || id == "muse-glimmer-1.5-30b-unbound-gguf" ||
+         id == "muse-glimmer-1.5-30b-unbound-int4-q4_k";
 }
 Json error(int code, std::string_view message) {
   return Json{{"error", Json{{"message", message},
@@ -56,6 +64,7 @@ class Server {
   const std::function<bool()>& stopping;
   std::atomic<int64_t> seq{1};
   EnginePool pool;
+  std::string model_id_;
   Json model;
   Json model_info() const {
     Json info = model;
@@ -65,7 +74,7 @@ class Server {
   Json status() {
     auto info = telemetry.read();
     info["status"] = "ok";
-    info["model"] = ModelId;
+    info["model"] = model_id_;
 
     info["host"] = options.host;
     info["port"] = options.port;
@@ -85,8 +94,8 @@ class Server {
     auto created = std::time(nullptr);
     std::string id =
         (chat ? "chatcmpl-" : "cmpl-") + std::to_string(created) + "-" + std::to_string(serial);
-    if (!known_model(request.value("model", ModelId)))
-      throw HttpError(404, "Unknown model. Use " + std::string(ModelId));
+    if (!known_model(request.value("model", model_id_), model_id_))
+      throw HttpError(404, "Unknown model. Use " + model_id_);
     bool stream = request.value("stream", false);
     std::osyncstream(std::cerr) << id << "  POST "
                                 << (responses ? "/v1/responses"
@@ -96,7 +105,7 @@ class Server {
     std::optional<Responses> response;
     if (responses)
       response.emplace(c, request, std::to_string(created) + "_" + std::to_string(serial),
-                       int64_t(created));
+                       int64_t(created), model_id_);
     bool include =
         request.contains("stream_options") && request.at("stream_options").value("include_usage", false);
     bool status = request.value("glimmer_events", false);
@@ -104,7 +113,7 @@ class Server {
         {"id", id},
         {"object", chat ? (stream ? "chat.completion.chunk" : "chat.completion") : "text_completion"},
         {"created", int64_t(created)},
-        {"model", ModelId}};
+        {"model", model_id_}};
     auto chunk = [&](Json payload, Json finish = {}) {
       Json choice{{"index", 0}, {"finish_reason", std::move(finish)}};
       choice[chat ? "delta" : "text"] = std::move(payload);
@@ -240,8 +249,8 @@ class Server {
         std::osyncstream(std::cerr) << "GET /v1/models\n";
         c.json(Json{{"object", "list"}, {"data", Json::Array{model_info()}}});
       } else if (r.path.starts_with("/v1/models/")) {
-        if (!known_model(r.path.substr(std::string_view("/v1/models/").size())))
-          throw HttpError(404, "Unknown model. Use " + std::string(ModelId));
+        if (!known_model(r.path.substr(std::string_view("/v1/models/").size()), model_id_))
+          throw HttpError(404, "Unknown model. Use " + model_id_);
         c.json(model_info());
       } else {
         if (r.path == "/") r.path = "/index.html";
@@ -294,8 +303,9 @@ class Server {
          const std::function<bool()>& stop)
       : config(cfg), tok(tokenizer), options(opts), stopping(stop), pool(cfg, tokenizer, opts) {
     config.normalize();
+    model_id_ = config.model_id();
     if (options.effort) reasoning_strength(*options.effort);
-    model = Json{{"id", ModelId},
+    model = Json{{"id", model_id_},
                  {"object", "model"},
                  {"created", int64_t(std::time(nullptr))},
                  {"owned_by", "local"}};

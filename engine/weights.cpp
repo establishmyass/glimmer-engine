@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cerrno>
 
+#include "gguf.h"
 #include "json.h"
 #include "transfer.h"
 
@@ -80,6 +81,10 @@ void validate_config(const fs::path& root) {
 }  // namespace
 
 Weights::Weights(const fs::path& root, WeightSet set, bool inspect_only) {
+  if (is_gguf_target(root)) {
+    load_gguf(root, set, inspect_only);
+    return;
+  }
   bool vision = set == WeightSet::Vision, draft = set == WeightSet::Draft;
   if (!draft) validate_config(root);
   const auto index = Json::parse(read_file(root / "model.safetensors.index.json"));

@@ -10,6 +10,7 @@
 #include <queue>
 #include <thread>
 
+#include "gguf.h"
 #include "json.h"
 namespace glimmer {
 namespace {
@@ -59,24 +60,75 @@ struct Tokenizer::Pattern {
 };
 Tokenizer::~Tokenizer() = default;
 Tokenizer::Tokenizer(const fs::path& root) : pattern_(std::make_unique<Pattern>()), pieces_(Vocab) {
+  static constexpr std::string_view GlimmerRegex =
+      R"([^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?)"
+      R"(|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
+  auto compile_regex = [&](std::string_view regex) {
+    // Use the additional edit boundaries only for the known Glimmer
+    // pre-tokenizer. A different regex falls back to complete special tokens.
+    pattern_->word_breaks = regex == GlimmerRegex;
+    int err;
+    PCRE2_SIZE offset;
+    pattern_->regex = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(regex.data()), regex.size(),
+                                    PCRE2_UTF | PCRE2_UCP, &err, &offset, nullptr);
+    check(pattern_->regex, "Unable to compile tokenizer split pattern");
+    pattern_->has_jit = pcre2_jit_compile(pattern_->regex, PCRE2_JIT_COMPLETE) == 0;
+  };
+  auto finish_vocab = [&] {
+    check(ids_.size() == Bos && special_.size() == Vocab - Bos && piece(Bos) == "<|begin_of_text|>" &&
+              piece(Eot) == "<|eot|>" && piece(Message) == "<|message|>" && piece(Patch) == "<|patch|>" &&
+              piece(Start) == "<|start|>" && piece(ToolRole) == "tool",
+          "Incompatible tokenizer vocabulary");
+    for (int i = 0; i < 256; ++i) bytes_[i] = ids_.at(std::string(1, char(i)));
+  };
+
+  if (is_gguf_target(root)) {
+    GgufFile gguf(resolve_gguf_path(root, WeightSet::Text), /*load_large_arrays=*/true);
+    check(gguf.str("tokenizer.ggml.model") == "gpt2", "Expected byte-level GPT-2 BPE tokenizer in GGUF");
+    if (gguf.has("tokenizer.ggml.pre")) {
+      const auto& pre = gguf.str("tokenizer.ggml.pre");
+      check(pre == "inkling2" || pre == "llama4" || pre == "muse-glimmer",
+            "Unsupported GGUF pre-tokenizer: " + pre);
+    }
+    compile_regex(GlimmerRegex);
+    const auto& tokens = gguf.str_array("tokenizer.ggml.tokens");
+    const auto types = gguf.int_array("tokenizer.ggml.token_type");
+    check(tokens.size() == Vocab && types.size() == Vocab, "Incompatible GGUF tokenizer size");
+    ids_.reserve(Bos);
+    for (int id = 0; id < Bos; ++id) {
+      check(types[id] == 1, "Unexpected token type in GGUF base vocabulary");
+      pieces_[id] = from_gpt2(tokens[id]);
+      ids_.emplace(pieces_[id], id);
+    }
+    for (int id = Bos; id < Vocab; ++id) {
+      check(types[id] != 1, "Unexpected normal token in GGUF special range");
+      pieces_[id] = tokens[id];
+      special_.emplace(pieces_[id], id);
+      if (pieces_[id].find_first_of(" \r\n") != std::string::npos) pattern_->word_breaks = false;
+    }
+    finish_vocab();
+    const auto& pairs = gguf.str_array("tokenizer.ggml.merges");
+    merges_.reserve(pairs.size());
+    int rank = 0;
+    for (const auto& entry : pairs) {
+      size_t sp = entry.find(' ');
+      check(sp != std::string::npos && entry.find(' ', sp + 1) == std::string::npos,
+            "Invalid GGUF BPE merge entry");
+      auto a = from_gpt2(std::string_view(entry).substr(0, sp));
+      auto b = from_gpt2(std::string_view(entry).substr(sp + 1));
+      auto key = pair_key(ids_.at(a), ids_.at(b));
+      merges_.emplace(key, Merge{rank++, ids_.at(a + b)});
+    }
+    return;
+  }
+
   const auto file = Json::parse(read_file(root / "tokenizer.json"));
   const auto& model = file.at("model");
   check(model.at("type") == "BPE" && model.at("ignore_merges") == true &&
             model.at("vocab").size() == Bos && file["added_tokens"].size() == Vocab - Bos,
         "Expected Glimmer byte-level BPE tokenizer");
   const auto& regex = file["pre_tokenizer"]["pretokenizers"][0]["pattern"]["Regex"].as_string();
-  // Use the additional edit boundaries only for the known Glimmer
-  // pre-tokenizer. A different regex falls back to complete special tokens.
-  pattern_->word_breaks =
-      regex ==
-      R"([^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?)"
-      R"(|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
-  int err;
-  PCRE2_SIZE offset;
-  pattern_->regex = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(regex.data()), regex.size(),
-                                  PCRE2_UTF | PCRE2_UCP, &err, &offset, nullptr);
-  check(pattern_->regex, "Unable to compile tokenizer split pattern");
-  pattern_->has_jit = pcre2_jit_compile(pattern_->regex, PCRE2_JIT_COMPLETE) == 0;
+  compile_regex(regex);
   ids_.reserve(Bos);
   for (const auto& [text, value] : model["vocab"].items()) {
     int id = value.get<int>();
@@ -91,11 +143,7 @@ Tokenizer::Tokenizer(const fs::path& root) : pattern_(std::make_unique<Pattern>(
     special_.emplace(pieces_[id], id);
     if (pieces_[id].find_first_of(" \r\n") != std::string::npos) pattern_->word_breaks = false;
   }
-  check(ids_.size() == Bos && special_.size() == Vocab - Bos && piece(Bos) == "<|begin_of_text|>" &&
-            piece(Eot) == "<|eot|>" && piece(Message) == "<|message|>" && piece(Patch) == "<|patch|>" &&
-            piece(Start) == "<|start|>" && piece(ToolRole) == "tool",
-        "Incompatible tokenizer vocabulary");
-  for (int i = 0; i < 256; ++i) bytes_[i] = ids_.at(std::string(1, char(i)));
+  finish_vocab();
   const auto& pairs = model["merges"];
   merges_.reserve(pairs.size());
   int rank = 0;

@@ -1,5 +1,7 @@
 #include "generation.h"
 
+#include "gguf.h"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -426,7 +428,9 @@ Result Generator::run(const Json& req, bool chat, const Listener& sink) {
       {
         std::lock_guard guard(models->vision_lock);
         try {
-          insert_media(media, models->vision, engine.config().root, engine.stream(), req, tok, ids,
+          check(!engine.config().vision_root.empty(),
+                "Vision projector not found. Download mmproj with ./download.sh gguf-vision or pass --mmproj FILE.");
+          insert_media(media, models->vision, engine.config().vision_root, engine.stream(), req, tok, ids,
                        engine.config().context, sink);
         } catch (...) {
           // A cancellation can leave a usable encoder after its weights
@@ -493,9 +497,11 @@ Result Generator::run(const Json& req, bool chat, const Listener& sink) {
   // the next turn never invalidates a fully reusable prefix.
   bool retain = !engine.features() && cfg.draft != "off" && cfg.batch >= BlockSize;
   if ((spec || retain) && !drafter && !pending_draft.valid() && (mode == "on" || !draft_failed)) {
-    bool present = fs::exists(cfg.draft_root / "model.safetensors");
+    bool present = has_draft_checkpoint(cfg.draft_root);
     if (spec && mode == "on")
-      check(present, "Install the optional assistant with ./download.sh assistant");
+      check(present, is_gguf_target(cfg.root)
+                         ? "Install the DFlash-2 GGUF with ./download.sh gguf-assistant or pass --draft-model FILE"
+                         : "Install the optional assistant with ./download.sh assistant");
     if (present &&
         ((spec && mode == "on") || models->has_draft || engine.memory().free > (2600ull << 20))) {
       if (spec) progress("draft", 0, 1);
