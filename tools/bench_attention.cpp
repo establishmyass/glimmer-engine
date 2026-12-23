@@ -34,7 +34,8 @@ int main() try {
   branches.upload(tree, MaxVerify, s);
   Timer timer;
   std::puts("Microseconds per layer. Tree columns measure target verification.");
-  std::puts("     type   length    decode     tree8    tree16    tree32   plain512  staged512");
+  std::puts(
+      "     type   length    decode     tree8    tree16    tree32   plain512  staged512    fast512");
   for (bool global : {false, true}) {
     if (global) {
       // Each global head stores 16 code words and four FP16 scale/offset pairs.
@@ -55,10 +56,10 @@ int main() try {
         int start = len - n;
         pos.upload(&start, 1, s);
         auto* paths = n > 1 && n <= MaxVerify ? branches.get() : nullptr;
-        auto run = [&](std::span<BF> scratch) {
+        auto run = [&](std::span<BF> scratch, bool fast = false) {
           auto call = [&] {
             attention(s, q.get(), out.get(), pos.get(), cache, global, n, len, partial.get(), paths,
-                      scratch);
+                      scratch, {}, false, fast);
           };
           call();
           double warm = timer.measure(s, call, 3);
@@ -72,10 +73,14 @@ int main() try {
           s.sync();
           check(std::memcmp(expected.data(), actual.data(), out.bytes()) == 0,
                 "Staged and direct attention disagree");
+          if (len >= FastStart)
+            std::printf(" %10.2f", run({staging.get(), staging.size()}, true));
+          else
+            std::printf("          -");
         }
         std::fflush(stdout);
       }
-      if (!global || len < 8192) std::printf("          -");
+      if (!global || len < 8192) std::printf("          -          -");
       std::puts("");
     }
   }

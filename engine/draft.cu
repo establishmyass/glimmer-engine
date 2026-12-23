@@ -1,5 +1,7 @@
 #include <algorithm>
 
+#include <cub/block/block_radix_sort.cuh>
+
 #include "draft.h"
 #include "tensor.cuh"
 
@@ -25,16 +27,41 @@ __device__ __forceinline__ uint4 expand(unsigned codes, float offset, float scal
   }
   return v;
 }
+struct DraftProjection {
+  Matrix weight;
+  BF* out;
+};
+struct DraftBundle {
+  DraftProjection first, second;
+};
+template <int Count>
+__device__ __forceinline__ DraftProjection select_draft(const DraftBundle& b, int& row) {
+  if constexpr (Count == 1) return b.first;
+  if (row < b.first.weight.rows) return b.first;
+  row -= b.first.weight.rows;
+  return b.second;
+}
+
 // M output channels by N positions per warp. Long feature projections
 // amortize weight reconstruction across 64 positions. For narrow outputs,
 // several warps share a dot product and sum the FP32 partials in order.
-template <bool Packed, int Split, int M = 16, int N = 16>
-__global__ void product(const BF* x, Matrix matrix, const BF* dense, BF* out, int n, int m, int width) {
+template <bool Packed, int Split, int M = 16, int N = 16, int Count = 1, int Warps = Split>
+__global__ __launch_bounds__(32 * Warps, Split == 8 && N == 16 ? 4 : 1) void product(
+    const BF* x, DraftBundle bundle, const BF* dense, BF* dense_out, int n, int m, int width) {
   static_assert(N % BlockSize == 0 && N <= BlockSize * MaxParallel);
   int lane = threadIdx.x % 32, r = lane / 4, c = lane % 4;
   int warp = threadIdx.x / 32;
   int row = (Split == 1 ? blockIdx.x * (blockDim.x / 32) + warp : blockIdx.x) * M;
   int t = blockIdx.y * N;
+  Matrix matrix{};
+  BF* out = dense_out;
+  if constexpr (Packed) {
+    auto p = select_draft<Count>(bundle, row);
+    matrix = p.weight;
+    out = p.out;
+    m = matrix.rows;
+    width = matrix.width;
+  }
   if (row >= m) return;
   int groups = width / 256;
   float acc[N / 16][M / 8][4] = {};
@@ -117,10 +144,12 @@ __global__ void product(const BF* x, Matrix matrix, const BF* dense, BF* out, in
       }
 }
 void product4(cudaStream_t s, const BF* x, Matrix w, BF* out, int n = BlockSize, bool bulk = false) {
+  DraftBundle bundle{{w, out}, {}};
   auto run = [&]<int Split, int M = 16, int N = 16, int Warps = Split>() {
     constexpr int rows = M * Warps / Split;
     dim3 grid((w.rows + rows - 1) / rows, (n + N - 1) / N);
-    product<true, Split, M, N><<<grid, 32 * Warps, 0, s>>>(x, w, nullptr, out, n, w.rows, w.width);
+    product<true, Split, M, N, 1, Warps><<<grid, 32 * Warps, 0, s>>>(x, bundle, nullptr, nullptr, n,
+                                                                     w.rows, w.width);
   };
   if (bulk || n > BlockSize) {
     if (w.width > FF)
@@ -128,25 +157,43 @@ void product4(cudaStream_t s, const BF* x, Matrix w, BF* out, int n = BlockSize,
     else
       run.template operator()<1, 16, 16, 4>();
   } else if (w.rows == Vocab)
-    run.template operator()<1>();
+    run.template operator()<1, 16, 16, 4>();
   else if (w.rows == FF || w.rows == KVWidth)
     run.template operator()<8>();
   else
     run.template operator()<4>();
+}
+void product4_pair(cudaStream_t s, const BF* x, Matrix w1, BF* out1, Matrix w2, BF* out2,
+                   int n = BlockSize, bool bulk = false) {
+  DraftBundle bundle{{w1, out1}, {w2, out2}};
+  int total_rows = w1.rows + w2.rows;
+  auto run = [&]<int Split, int M = 16, int N = 16, int Warps = Split>() {
+    constexpr int rows = M * Warps / Split;
+    dim3 grid((total_rows + rows - 1) / rows, (n + N - 1) / N);
+    product<true, Split, M, N, 2, Warps><<<grid, 32 * Warps, 0, s>>>(x, bundle, nullptr, nullptr, n,
+                                                                     total_rows, w1.width);
+  };
+  if (bulk || n > BlockSize)
+    run.template operator()<1, 16, 16, 4>();
+  else
+    run.template operator()<8>();
 }
 // Each sequence supplies exactly one 16-token block. Share the W4
 // expansion across blocks while keeping the original split-K summation
 // order, even for the narrow assistant projections.
 void project_blocks(cudaStream_t s, const BF* x, Matrix w, BF* out, int count) {
   if (count == 1) return product4(s, x, w, out);
+  DraftBundle bundle{{w, out}, {}};
   auto project = [&]<int Blocks>() {
     constexpr int N = BlockSize * Blocks;
-    auto run = [&]<int Split, int Width>() {
-      product<true, Split, 16, Width><<<dim3((w.rows + 15) / 16, N / Width), Split * 32, 0, s>>>(
-          x, w, nullptr, out, N, w.rows, w.width);
+    auto run = [&]<int Split, int Width, int Warps = Split>() {
+      constexpr int rows = 16 * Warps / Split;
+      product<true, Split, 16, Width, 1, Warps>
+          <<<dim3((w.rows + rows - 1) / rows, N / Width), Warps * 32, 0, s>>>(x, bundle, nullptr, nullptr,
+                                                                              N, w.rows, w.width);
     };
     if (w.rows == Vocab)
-      run.template operator()<1, N>();
+      run.template operator()<1, N, 4>();
     else if (w.rows == KVWidth)
       run.template operator()<8, BlockSize>();
     else if (w.rows == FF)
@@ -162,8 +209,31 @@ void project_blocks(cudaStream_t s, const BF* x, Matrix w, BF* out, int count) {
   else
     project.template operator()<4>();
 }
+void project_blocks_pair(cudaStream_t s, const BF* x, Matrix w1, BF* out1, Matrix w2, BF* out2,
+                         int count) {
+  if (count == 1) return product4_pair(s, x, w1, out1, w2, out2);
+  DraftBundle bundle{{w1, out1}, {w2, out2}};
+  int total_rows = w1.rows + w2.rows;
+  auto project = [&]<int Blocks>() {
+    constexpr int N = BlockSize * Blocks;
+    auto run = [&]<int Width>() {
+      product<true, 8, 16, Width, 2, 8><<<dim3((total_rows + 15) / 16, N / Width), 8 * 32, 0, s>>>(
+          x, bundle, nullptr, nullptr, N, total_rows, w1.width);
+    };
+    if (w1.rows == KVWidth)
+      run.template operator()<BlockSize>();
+    else
+      run.template operator()<Blocks == 4 ? 32 : N>();
+  };
+  if (count == 2)
+    project.template operator()<2>();
+  else if (count == 3)
+    project.template operator()<3>();
+  else
+    project.template operator()<4>();
+}
 void product16(cudaStream_t s, const BF* x, const BF* w, BF* out, int rows, int count) {
-  product<false, 8, 8>
+  product<false, 8, 8, 16, 1, 8>
       <<<dim3(rows / 8, count), 256, 0, s>>>(x, {}, w, out, BlockSize * count, rows, Hidden);
 }
 __global__ void seed(Matrix embed, BF* out, const int2* state) {
@@ -333,58 +403,40 @@ __global__ void combine_draft(const float* partial, BF* out) {
   out[row * Dim + d] = y / mass;
 }
 
-__device__ __forceinline__ Candidate better(Candidate a, Candidate b) {
-  return (a.score > b.score || (a.score == b.score && a.id < b.id)) ? a : b;
-}
-__device__ __forceinline__ Candidate warp_best(Candidate v) {
-#pragma unroll
-  for (int d = 16; d > 0; d /= 2) {
-    Candidate b{__shfl_xor_sync(0xffffffff, v.score, d), __shfl_xor_sync(0xffffffff, v.id, d)};
-    v = better(v, b);
-  }
-  return v;
-}
-__device__ __forceinline__ Candidate block_best(Candidate v) {
-  __shared__ Candidate winners[8];
-  int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
-  v = warp_best(v);
-  if (!lane) winners[warp] = v;
-  __syncthreads();
-  v = lane < 8 ? winners[lane] : Candidate{-1e30f, -1};
-  v = warp_best(v);
-  __syncthreads();
-  return v;
+__device__ __forceinline__ unsigned rank_key(float v, int i) {
+  unsigned bits = __float_as_uint(v) >> 16;
+  if (bits == 0x8000) bits = 0;
+  bits ^= (bits & 0x8000) ? 0xffff : 0x8000;
+  return (bits << 16) | (0xffff - i);
 }
 template <bool Final>
 __global__ void top16(const BF* logits, Candidate* candidates, Proposal* result) {
-  int t = blockIdx.y + 1;
+  static_assert(Tile <= 65536 && Tiles * Top <= 65536);
+  int t = blockIdx.y + 1, lane = threadIdx.x;
   constexpr int Count = Final ? (Tiles * Top + 255) / 256 : Tile / 256;
-  Candidate entries[Count], best{-1e30f, -1};
+  const BF* row = Final ? nullptr : logits + t * Vocab;
+  const Candidate* tmp = Final ? candidates + t * Tiles * Top : nullptr;
+  unsigned keys[Count];
 #pragma unroll
-  for (int i = 0; i < Count; ++i) {
-    int index = blockIdx.x * Tile + threadIdx.x + i * 256;
-    if constexpr (Final)
-      entries[i] = index < Tiles * Top ? candidates[t * Tiles * Top + index] : Candidate{-1e30f, -1};
-    else
-      entries[i] =
-          index < Vocab ? Candidate{float(logits[t * Vocab + index]), index} : Candidate{-1e30f, -1};
-    best = better(best, entries[i]);
-  }
-  for (int i = 0; i < Top; ++i) {
-    auto pick = block_best(best);
-    if (threadIdx.x == 0) {
-      if constexpr (Final)
-        result->candidates[t][i] = pick;
-      else
-        candidates[(t * Tiles + blockIdx.x) * Top + i] = pick;
+  for (int j = 0; j < Count; ++j) {
+    int i = j * 256 + lane;
+    if constexpr (Final) {
+      keys[j] = i < Tiles * Top ? rank_key(tmp[i].score, i) : 0;
+    } else {
+      int index = blockIdx.x * Tile + i;
+      keys[j] = index < Vocab ? rank_key(float(row[index]), i) : 0;
     }
-    if (pick.id == best.id) {
-      best = {-1e30f, -1};
-#pragma unroll
-      for (int j = 0; j < Count; ++j) {
-        if (entries[j].id == pick.id) entries[j].score = -1e30f;
-        best = better(best, entries[j]);
-      }
+  }
+  using Sort = cub::BlockRadixSort<unsigned, 256, Count>;
+  __shared__ typename Sort::TempStorage scratch;
+  Sort(scratch).SortDescendingBlockedToStriped(keys);
+  if (lane < Top) {
+    int i = 0xffff - (keys[0] & 0xffff);
+    if constexpr (Final)
+      result->candidates[t][lane] = tmp[i];
+    else {
+      int id = blockIdx.x * Tile + i;
+      candidates[(t * Tiles + blockIdx.x) * Top + lane] = {float(row[id]), id};
     }
   }
 }
@@ -460,8 +512,7 @@ void Drafter::append(int start, int n, bool bulk) {
   norm(s, encoded_.get(), encoded_.get(), model_.hidden_norm, n, false, false);
   for (int i = 0; i < Depth; ++i) {
     auto& l = model_.layers[i];
-    product4(s, encoded_.get(), l.k, k_.get(), n, bulk);
-    product4(s, encoded_.get(), l.v, v_.get(), n, bulk);
+    product4_pair(s, encoded_.get(), l.k, k_.get(), l.v, v_.get(), n, bulk);
     qk<true><<<dim3(8, n), 64, 0, s>>>(nullptr, k_.get(), v_.get(), nullptr, l.knorm,
                                        cache_.get() + i * Ring * KVStride, start);
   }
@@ -491,19 +542,17 @@ Proposal Drafter::propose(int anchor) {
   // Only the anchor and the absolute position change between blocks.
   // Capture one graph per attention split count. The prefix append above
   // is variable in length and may wrap in the feature ring.
-  int2 params{pos, anchor};
-  state_.upload(&params, 1, s);
+  host_state_[0] = {pos, anchor};
+  state_.upload(host_state_.data(), 1, s);
   if (auto* batch = target_.batcher(); batch && batch->decoders() > 1) {
     Step step{target_, BlockSize, BlockSize, int(pos >= 768),         nullptr, nullptr,
               0,       {},        true,      target_.config().graphs, this};
     batch->run(step);
   } else
     single();
-  GPU(cudaGetLastError());
-  Proposal p{};
-  device_.download(&p, 1, s);
+  device_.download(host_proposal_.data(), 1, s);
   target_.sync();
-  return p;
+  return host_proposal_[0];
 }
 void Drafter::single() {
   auto s = target_.stream();
@@ -538,8 +587,7 @@ void Drafter::forward(std::span<Step*> work) {
     };
     begin(l.first, l.attention);
     project_blocks(s, in, l.q, q_.get(), count);
-    project_blocks(s, in, l.k, k_.get(), count);
-    project_blocks(s, in, l.v, v_.get(), count);
+    project_blocks_pair(s, in, l.k, k_.get(), l.v, v_.get(), count);
     each([&](Drafter& d, int off) {
       auto q = q_.get() + off * Q, k = k_.get() + off * KVWidth, v = v_.get() + off * KVWidth;
       qk<false><<<dim3(Heads + 8, BlockSize), 64, 0, s>>>(q, k, nullptr, l.qnorm, l.knorm, nullptr, 0,

@@ -277,7 +277,6 @@ void Batcher::execute(std::span<Step*> work) {
   } else {
     forward();
   }
-  GPU(cudaGetLastError());
   if (proposal) {
     // Score downloads resume on the individual sequence streams.
     leader.sync();

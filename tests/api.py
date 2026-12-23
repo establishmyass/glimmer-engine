@@ -113,6 +113,7 @@ def test(port):
         (chat(q, n=2), 400),
         (chat(q, stop=""), 400),
         (chat(q, tool_choice="required"), 400),
+        (chat(q, tool_choice="invalid"), 400),
         (chat(q, draft="unknown"), 400),
         (chat(q, draft_nodes=33), 400),
         (chat(q, sparse_prefill="false"), 400),
@@ -122,13 +123,29 @@ def test(port):
         (chat(q, response_format={"type": "unsupported"}), 400),
     ]:
         assert "error" in call(port, path, query, expect=expected)
-    assert "error" in call(port, path, chat(q), {"Host": "example.org"}, 403)
-    assert "error" in call(port, path, chat(q), {"Host": f"127.0.0.2:{port}"}, 403)
-    assert "error" in call(port, path, chat(q), {"Host": "127.0.0.1:0"}, 403)
-    origin = f"localhost:{port}"
-    same = {"Host": origin, "Origin": f"http://{origin}"}
-    assert call(port, "/api/tokenize", chat(q), same)["count"] == 166
-    assert "error" in call(port, path, chat(q), {"Origin": "https://example.org"}, 403)
+    assert call(port, "/api/tokenize", chat(q), {"Host": "example.org"})["count"] == 166
+    assert call(port, "/api/tokenize", chat(q), {"Host": f"127.0.0.2:{port}"})["count"] == 166
+    assert call(port, "/api/tokenize", chat(q), {"Origin": "https://example.org"})["count"] == 166
+    opt_conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    opt_conn.request("OPTIONS", path, headers={"Origin": "https://example.org"})
+    opt_resp = opt_conn.getresponse()
+    opt_resp.read()
+    assert opt_resp.status == 204 and opt_resp.headers.get("Access-Control-Allow-Origin") == "*"
+    # Verify persistent HTTP/1.1 Keep-Alive reuses one TCP socket across GET, POST, and SSE stream.
+    opt_conn.request("GET", "/v1/models")
+    m_resp = opt_conn.getresponse()
+    assert m_resp.status == 200 and json.loads(m_resp.read())["data"][0] == model
+    fd1 = opt_conn.sock.fileno()
+    opt_conn.request(
+        "POST",
+        "/api/tokenize",
+        body=json.dumps(chat(q)).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    t_resp = opt_conn.getresponse()
+    assert t_resp.status == 200 and json.loads(t_resp.read())["count"] == 166
+    assert opt_conn.sock.fileno() == fd1
+    opt_conn.close()
     assert "error" in call(port, path, chat(q), {"Content-Type": "text/plain"}, 415)
     assert "error" in call(port, "/missing", expect=404)
     a = call(port, path, chat(q), chunked=True)
@@ -214,6 +231,14 @@ def test(port):
     )
     ignored = call(port, "/api/tokenize", chat(q, tools=tools, tool_choice="none"))
     assert ignored["count"] == 166
+    req_choice = call(port, "/api/tokenize", chat(q, tools=tools, tool_choice="required"))
+    assert req_choice["count"] > 166
+    named_choice = call(
+        port,
+        "/api/tokenize",
+        chat(q, tools=tools, tool_choice={"type": "function", "function": {"name": "weather"}}),
+    )
+    assert named_choice["count"] == req_choice["count"]
     reply = call(port, path, toolreq)
     msg = reply["choices"][0]["message"]
     assert reply["choices"][0]["finish_reason"] == "tool_calls", msg

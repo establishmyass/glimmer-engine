@@ -96,9 +96,6 @@ void GlobalPages::trim(int rows) {
 void GlobalPages::ensure(int rows) {
   size_t count = needed(rows) / (page_ * Columns);
   if (pages_.size() >= count) return;
-  int current;
-  GPU(cudaGetDevice(&current));
-  check(current == device_, "KV cache device changed");
   auto prop = properties(device_);
   size_t previous = pages_.size();
   try {

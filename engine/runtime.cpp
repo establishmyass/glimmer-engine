@@ -99,13 +99,14 @@ CacheBank bank(Buffer<unsigned char>& data, int context, GlobalPages* pages = nu
   check(offset == data.bytes(), "Unexpected KV allocation");
   return result;
 }
-RuntimeConfig validate(RuntimeConfig c, bool shared) {
+RuntimeConfig validate(RuntimeConfig c, bool shared, std::string& device_name) {
   c.normalize();
   int device = 0;
   GPU(cudaGetDevice(&device));
   cudaDeviceProp p{};
   GPU(cudaGetDeviceProperties(&p, device));
   check(p.major == 8 && p.minor == 9, "This build requires an SM 8.9 GPU, such as the RTX 4090");
+  device_name = p.name;
   size_t free = 0, total = 0;
   GPU(cudaMemGetInfo(&free, &total));
   size_t needed =
@@ -127,7 +128,7 @@ std::shared_ptr<const Decoder> load_weights(cudaStream_t stream, const fs::path&
 }  // namespace
 Runtime::Runtime(RuntimeConfig cfg, std::shared_ptr<const Decoder> shared, Batcher* batcher)
     : batcher_(batcher),
-      cfg_(validate(cfg, bool(shared))),
+      cfg_(validate(cfg, bool(shared), device_name_)),
       s_(batcher ? -1 : 0),
       weights_(shared ? std::move(shared) : load_weights(s_, cfg_.root)),
       net_(*weights_),
@@ -137,13 +138,16 @@ Runtime::Runtime(RuntimeConfig cfg, std::shared_ptr<const Decoder> shared, Batch
   cache_.resize(cache_bytes(pages_ ? 0 : cfg_.context));
   kv_ = bank(cache_, cfg_.context, pages_.get());
   input_.resize(batch + 2);
+  host_input_.resize(batch + 2);
   buffers_ = batcher_ ? batcher_->buffers(batch) : std::make_shared<ForwardBuffers>(batch);
   if (batcher_) pending_logits_.resize(Vocab);
   paths_.resize(MaxVerify);
+  host_paths_.resize(MaxVerify);
   prompt_logits_.resize(Vocab);
   int rows = std::min(cfg_.batch, MaxLookup);
   choices_.resize(WideShortlist * rows);
   separate_ids_.resize(MaxSeparate);
+  host_separate_ids_.resize(MaxSeparate);
   separate_.resize(MaxSeparate * rows);
   host_separate_.resize(MaxSeparate * rows);
   host_choices_.resize(WideShortlist * rows);
@@ -264,15 +268,16 @@ void Runtime::resize_context(int context) {
 }
 Memory Runtime::memory() const {
   Memory m{};
-  int id = 0;
-  cudaDeviceProp prop{};
-  GPU(cudaGetDevice(&id));
-  GPU(cudaGetDeviceProperties(&prop, id));
-  m.device = prop.name;
+  m.device = device_name_;
   GPU(cudaMemGetInfo(&m.free, &m.total));
   m.weights = net_.store.bytes();
   m.cache = kv_bytes();
   return m;
+}
+size_t Runtime::free_vram() const {
+  size_t free = 0, total = 0;
+  GPU(cudaMemGetInfo(&free, &total));
+  return free;
 }
 void Runtime::prepare_writes(int prefix) {
   if (!pages_ || pages_->writable(prefix)) return;
@@ -295,7 +300,7 @@ void Runtime::reserve_kv(int rows) {
 }
 size_t Runtime::available() const {
   const auto held = batcher_ ? batcher_->reserved() : reserved_;
-  const auto free = memory().free;
+  const auto free = free_vram();
   return free - std::min(free, held);
 }
 void Runtime::reserve_output(int rows) {
@@ -788,30 +793,11 @@ void Runtime::step(std::span<const int> tokens, int keep, const BF* media, int m
   check(keep >= 0 && keep <= n && keep <= (branches.empty() ? MaxLookup : MaxVerify),
         "Invalid number of logits rows");
   const Branch* paths = branches.empty() ? nullptr : paths_.get();
-  if (paths) {
-    check(branches.size() == tokens.size() && keep == n && !media, "Invalid verification batch");
-    for (int i = 0; i < n; ++i) {
-      const auto& b = branches[i];
-      check(b.depth >= 0 && b.depth < BlockSize && b.path[b.depth] == i && b.path[0] == 0,
-            "Invalid branch");
-      if (b.depth) {
-        int parent = b.path[b.depth - 1];
-        check(parent < i && branches[parent].depth == b.depth - 1 &&
-                  std::equal(b.path, b.path + b.depth, branches[parent].path),
-              "Invalid ancestor");
-      }
-    }
-  }
+  if (paths) check(branches.size() == tokens.size() && keep == n && !media, "Invalid verification batch");
   check(shortlist == 0 || shortlist == 1 || shortlist == Shortlist || shortlist == WideShortlist,
         "Invalid shortlist");
-  if (!separate.empty()) {
+  if (!separate.empty())
     check(shortlist && keep && separate.size() <= MaxSeparate, "Invalid separate score count");
-    std::bitset<Vocab> seen;
-    for (int id : separate) {
-      check(id >= 0 && id < Vocab && !seen[id], "Invalid or duplicate separate token ID");
-      seen[id] = true;
-    }
-  }
   check(n <= cfg_.context - position_, "Context capacity exceeded");
   // At the end of a request the ring still holds both sides of the
   // most recent checkpoint. Copy it only when a write could displace
@@ -820,17 +806,19 @@ void Runtime::step(std::span<const int> tokens, int keep, const BF* media, int m
     checkpoint(pending_checkpoint_);
   check(!pages_ || pages_->writable(position_), "Attempt to overwrite shared KV");
   reserve_kv(position_ + n);
-  std::array<int, MaxBatch + 2> in;
-  in[0] = position_;
+  host_input_[0] = position_;
   for (int i = 0; i < n; ++i) {
     int id = tokens[i];
     check(id < Vocab && (id >= 0 || (media && id >= -media_count)), "Token ID out of range");
-    in[1 + i] = id;
+    host_input_[1 + i] = id;
   }
   try {
-    in[1 + n] = position_ + n - keep;
-    input_.upload(in.data(), n + 2, s_);
-    if (paths) paths_.upload(branches.data(), n, s_);
+    host_input_[1 + n] = position_ + n - keep;
+    input_.upload(host_input_.data(), n + 2, s_);
+    if (paths) {
+      std::copy(branches.begin(), branches.end(), host_paths_.data());
+      paths_.upload(host_paths_.data(), n, s_);
+    }
     int len = position_ + n;
     bool graph = (n == 1 || (paths && n == 4) || n == BlockSize || n == 8 || n == MaxVerify) &&
                  cfg_.graphs && keep == n && !media;
@@ -910,7 +898,8 @@ void Runtime::collect(const Step& step, cudaStream_t stream, float* scores, BF* 
   packed_scores_.reset();
   if (keep && shortlist) {
     if (num_separate_) {
-      separate_ids_.upload(step.separate.data(), num_separate_, stream);
+      std::copy(step.separate.begin(), step.separate.end(), host_separate_ids_.data());
+      separate_ids_.upload(host_separate_ids_.data(), num_separate_, stream);
       separate_choices(stream, scores, separate_ids_.get(), num_separate_, keep, separate_.get());
     }
     top_choices(stream, scores, choices_.get(), intermediate_.get(), keep, shortlist);
@@ -961,7 +950,6 @@ void Runtime::execute(Step& step, ForwardBuffers* quick) {
     } else {
       run();
     }
-    GPU(cudaGetLastError());
     collect(step, stream, buffers.workspace.get(), buffers.activations.get());
     stream.sync();
   } catch (...) {

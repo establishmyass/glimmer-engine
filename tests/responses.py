@@ -90,11 +90,11 @@ def check_inputs(port):
         },
     ]
     assert count(dict(request, tools=tools, input=history)) > prompt
+    assert count(dict(request, store=True)) == prompt
     for opts in (
         {"input": []},
         {"input": history[-1:]},
         {"input": [{"type": "garbage"}]},
-        {"store": True},
         {"background": True},
         {"previous_response_id": "resp_abc"},
         {"tools": [{"type": "web_search"}]},

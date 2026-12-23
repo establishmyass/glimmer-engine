@@ -3,6 +3,8 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <memory>
+#include <span>
 #include <utility>
 
 #include "base.h"
@@ -72,6 +74,71 @@ class Buffer {
   T* get() const { return ptr_; }
   size_t size() const { return n_; }
   size_t bytes() const { return sizeof(T) * n_; }
+};
+
+template <class T>
+class PinnedBuffer {
+  T* ptr_ = nullptr;
+  size_t n_ = 0;
+  bool pinned_ = false;
+
+ public:
+  PinnedBuffer() = default;
+  explicit PinnedBuffer(size_t n) { resize(n); }
+  PinnedBuffer(const PinnedBuffer&) = delete;
+  PinnedBuffer& operator=(const PinnedBuffer&) = delete;
+  PinnedBuffer(PinnedBuffer&& other) noexcept { swap(other); }
+  PinnedBuffer& operator=(PinnedBuffer&& other) noexcept {
+    swap(other);
+    return *this;
+  }
+  ~PinnedBuffer() { reset(); }
+  void reset() noexcept {
+    if (!ptr_) return;
+    if (pinned_)
+      cudaFreeHost(ptr_);
+    else
+      delete[] ptr_;
+    ptr_ = nullptr;
+    n_ = 0;
+    pinned_ = false;
+  }
+  void swap(PinnedBuffer& other) noexcept {
+    std::swap(ptr_, other.ptr_);
+    std::swap(n_, other.n_);
+    std::swap(pinned_, other.pinned_);
+  }
+  void resize(size_t n) {
+    if (n == n_) return;
+    check(n <= SIZE_MAX / sizeof(T), "Host allocation size overflow");
+    reset();
+    if (!n) return;
+    void* raw = nullptr;
+    auto rc = cudaMallocHost(&raw, n * sizeof(T));
+    if (rc == cudaSuccess) {
+      ptr_ = static_cast<T*>(raw);
+      pinned_ = true;
+    } else if (rc == cudaErrorMemoryAllocation) {
+      cudaGetLastError();
+      ptr_ = new T[n];
+      pinned_ = false;
+    } else {
+      GPU(rc);
+    }
+    n_ = n;
+  }
+  T* data() { return ptr_; }
+  const T* data() const { return ptr_; }
+  T& operator[](size_t i) { return ptr_[i]; }
+  const T& operator[](size_t i) const { return ptr_[i]; }
+  T* begin() { return ptr_; }
+  T* end() { return ptr_ + n_; }
+  const T* begin() const { return ptr_; }
+  const T* end() const { return ptr_ + n_; }
+  size_t size() const { return n_; }
+  size_t bytes() const { return sizeof(T) * n_; }
+  std::span<T> span() { return {ptr_, n_}; }
+  std::span<const T> span() const { return {ptr_, n_}; }
 };
 struct Stream {
   cudaStream_t handle;

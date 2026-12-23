@@ -21,11 +21,13 @@ Json content(std::string_view text) {
 
 void responses_input(Json& req) {
   check(!given(req, "previous_response_id") && !given(req, "conversation") && !given(req, "prompt") &&
-            !field(req, "store", false).get<bool>() && !field(req, "background", false).get<bool>(),
-        "Stateless Responses only. Send the transcript in input and use store=false.");
+            !field(req, "background", false).get<bool>(),
+        "Stateless Responses only. Send the transcript in input.");
   check(!given(req, "messages") && given(req, "input"), "Expected Responses input");
-  check(!given(req, "truncation") || req.at("truncation") == "disabled",
-        "Automatic truncation is unsupported");
+  if (given(req, "truncation")) {
+    auto mode = req.at("truncation").as_string();
+    check(mode == "disabled" || mode == "auto", "Unsupported truncation mode");
+  }
   if (given(req, "reasoning")) {
     const auto& r = req.at("reasoning");
     check(r.is_object(), "reasoning must be an object");
@@ -43,8 +45,15 @@ void responses_input(Json& req) {
       check(type == "text", "Unsupported text.format type");
   }
   if (given(req, "tools")) {
-    for (const auto& tool : req.at("tools").as_array()) {
-      check(tool.at("type") == "function" && given(tool, "name"), "Only function tools are supported");
+    for (auto& tool : req["tools"].as_array()) {
+      check(tool.at("type") == "function", "Only function tools are supported");
+      if (!given(tool, "name") && given(tool, "function") && given(tool.at("function"), "name")) {
+        auto fn = tool.at("function");
+        tool["name"] = fn.at("name");
+        if (given(fn, "description") && !given(tool, "description")) tool["description"] = fn.at("description");
+        if (given(fn, "parameters") && !given(tool, "parameters")) tool["parameters"] = fn.at("parameters");
+      }
+      check(given(tool, "name"), "Function tool requires a name");
     }
   }
   request_tools(req);
@@ -216,5 +225,6 @@ void Responses::failed(std::string_view message) {
   response_["error"] = Json{{"code", "server_error"}, {"message", message}};
   event("response.failed", Json{{"response", response_}});
   client_.end_stream();
+  client_.close_connection();
 }
 }  // namespace glimmer

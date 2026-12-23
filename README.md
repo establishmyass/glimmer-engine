@@ -98,7 +98,7 @@ In terminal chat, use `/image FILE`, `/video FILE` or `/file FILE` to attach a l
 
 ## Connect a local client
 
-Use base URL `http://127.0.0.1:8080/v1`, model `glimmer` and any nonempty placeholder if your client requires a key. For LAN clients replace `127.0.0.1` with the server's IPv4 address. The HTTP Host must match the destination address and port. Browser requests must come from the same origin.
+Use base URL `http://127.0.0.1:8080/v1`, model `glimmer` and any nonempty placeholder if your client requires a key. For LAN clients replace `127.0.0.1` with the server's IPv4 address or hostname. The server supports persistent HTTP/1.1 Keep-Alive and CORS (`OPTIONS` preflight).
 
 ```bash
 curl --silent --show-error --fail-with-body http://127.0.0.1:8080/v1/chat/completions \

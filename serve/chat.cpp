@@ -32,6 +32,7 @@ void replace(std::string& text, std::string_view from, std::string_view to) {
   text = std::move(result);
 }
 std::string esc(std::string text) {
+  if (text.find('<') == std::string::npos) return text;
   replace(text, "<|", "< |");
   replace(text, "<image>", "< image>");
   replace(text, "<video>", "< video>");
@@ -202,13 +203,51 @@ std::string render_content(const Json& content) {
   }
   return text;
 }
-const Json& request_tools(const Json& req) {
-  static const Json empty = Json::array();
-  auto choice = optional(req, "tool_choice", "auto");
-  check(choice == "auto" || choice == "none", "Supported tool_choice values are auto and none");
-  if (choice == "none" || !req.contains("tools") || req.at("tools").is_null()) return empty;
-  check(req.at("tools").is_array(), "tools must be an array");
-  return req.at("tools");
+Json request_tools(const Json& req) {
+  if (!req.contains("tool_choice") || req.at("tool_choice").is_null()) {
+    if (!req.contains("tools") || req.at("tools").is_null()) return Json::array();
+    check(req.at("tools").is_array(), "tools must be an array");
+    return req.at("tools");
+  }
+  const auto& tc = req.at("tool_choice");
+  if (tc.is_string()) {
+    const auto& choice = tc.as_string();
+    check(choice == "auto" || choice == "none" || choice == "required",
+          "Supported tool_choice values are auto, none, required or a function object");
+    if (choice == "none") return Json::array();
+    if (!req.contains("tools") || req.at("tools").is_null()) {
+      check(choice != "required", "tool_choice=required requires declared tools");
+      return Json::array();
+    }
+    check(req.at("tools").is_array(), "tools must be an array");
+    check(choice != "required" || !req.at("tools").empty(), "tool_choice=required requires declared tools");
+    return req.at("tools");
+  }
+  check(tc.is_object() && optional(tc, "type") == "function",
+        "Supported tool_choice values are auto, none, required or a function object");
+  std::string wanted = tc.contains("function") && tc.at("function").is_object()
+                           ? optional(tc.at("function"), "name")
+                           : optional(tc, "name");
+  check(!wanted.empty(), "tool_choice function requires a name");
+  check(req.contains("tools") && req.at("tools").is_array(), "tool_choice requires declared tools");
+  Json filtered = Json::array();
+  for (const auto& tool : req.at("tools").as_array()) {
+    if (optional(tool, "type") == "namespace") {
+      if (tool.contains("tools")) {
+        for (const auto& m : tool.at("tools").as_array()) {
+          if (optional(tool, "name") + "." + optional(function(m), "name") == wanted) {
+            filtered.push_back(tool);
+            break;
+          }
+        }
+      }
+    } else if (optional(function(tool), "name") == wanted) {
+      filtered.push_back(tool);
+      break;
+    }
+  }
+  check(!filtered.empty(), "Requested tool_choice function is not declared in tools");
+  return filtered;
 }
 Tokens chat_input(const Json& request, const Tokenizer& tok, PromptCache* cache) {
   auto text = render_chat(request);
@@ -483,7 +522,7 @@ Json parse_tool(std::string_view recipient, std::string_view body, const Json& t
               {"type", "function"},
               {"function", Json{{"name", name}, {"arguments", args.dump()}}}};
 }
-Turn::Turn(bool chat, const Json& tools) : chat_(chat), tools_(tools) {
+Turn::Turn(bool chat, Json tools) : chat_(chat), tools_(std::move(tools)) {
 }
 std::string Turn::accept(int id, std::string_view bytes) {
   if (id == Eos || id == Eot) done = true;

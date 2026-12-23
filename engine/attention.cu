@@ -528,6 +528,120 @@ __global__ __launch_bounds__(W * 32, W == 4 ? 3 : 1) void cooperative(const BF* 
   }
   if (t == safe_t && split < active - int(Tree)) tile.store(partial, t, offset, parts, split, kv);
 }
+
+// Sixteen query rows per CTA (8 warps x 2 rows/warp) share each unpacked
+// 16-key KV tile in shared memory, cutting DRAM KV reads 4x on trees and
+// follow-up edits while staging the second query row in 32 KiB static smem.
+template <bool Tree = false>
+__global__ __launch_bounds__(256, 1) void cooperative2(const BF* queries, const int* start, Cache cache,
+                                                       int parts, float* partial, int offset, int count,
+                                                       const Branch* paths = nullptr) {
+  int warp = threadIdx.x / 32, lane = threadIdx.x % 32, r = lane / 4, c = lane % 4;
+  int kv = blockIdx.z, split = blockIdx.y;
+  int base_t = offset + int(blockIdx.x) * 16;
+  if (base_t >= offset + count) return;
+  static_assert(BlockSize <= 16);
+  int first = *start + 1 + (Tree ? 0 : base_t);
+  int last = Tree ? *start + BlockSize : min(first + 15, *start + offset + count);
+  int low = active_splits(first), high = active_splits(last);
+  if (split >= high - int(Tree)) return;
+  int a = (first + 15) / 16, b = (last + 15) / 16;
+  int begin = 16 * min(a * split / low, b * split / high);
+  int stop = 16 * max(a * (split + 1) / low, b * (split + 1) / high);
+
+  int t0 = base_t + warp, t1 = base_t + warp + 8;
+  int safe0 = min(offset + count - 1, t0), safe1 = min(offset + count - 1, t1);
+  int end0 = *start + (Tree ? paths[safe0].depth : safe0) + 1;
+  int end1 = *start + (Tree ? paths[safe1].depth : safe1) + 1;
+  int active0 = active_splits(end0), tiles0 = (end0 + 15) / 16;
+  int active1 = active_splits(end1), tiles1 = (end1 + 15) / 16;
+  int own_first0 = 16 * (tiles0 * split / active0), own_last0 = 16 * (tiles0 * (split + 1) / active0);
+  int own_first1 = 16 * (tiles1 * split / active1), own_last1 = 16 * (tiles1 * (split + 1) / active1);
+
+  QueryTile tile0(queries, safe0, kv);
+  __shared__ uint4 q1_sm[8][2][4][32];
+  {
+    const auto* q = reinterpret_cast<const uint4*>(queries + safe1 * Q + kv * 16 * Dim);
+#pragma unroll
+    for (int i = 0; i < 2; ++i)
+#pragma unroll
+      for (int g = 0; g < 4; ++g) q1_sm[warp][i][g][lane] = q[(r + i * 8) * 16 + g * 4 + c];
+  }
+  float accum1[16][4] = {};
+  float peak1[2] = {-1e30f, -1e30f}, mass1[2] = {};
+
+  __shared__ uint4 sm[2][2][16][16];
+  struct Raw {
+    unsigned codes;
+    __half2 params;
+  };
+  Raw pending[2];
+  const int limit = *start + offset + count - 1;
+  auto fetch = [&](int k) {
+    int i = threadIdx.x / 16, d = threadIdx.x % 16;
+    int time = min(limit, k + i);
+#pragma unroll
+    for (int which = 0; which < 2; ++which) {
+      const Packed& p =
+          static_cast<const Packed*>(cache.data)[(kv + which * 2) * cache.capacity + time];
+      pending[which] = {p.codes[d], p.params[d / 4]};
+    }
+  };
+  auto update1 = [&](const uint4 (&tile)[2][16][16], int k, int end, bool fast_norm) {
+    float scores[2][4] = {};
+#pragma unroll
+    for (int j = 0; j < 2; ++j) {
+      int time = j * 8 + r;
+#pragma unroll
+      for (int g = 0; g < 4; ++g) {
+        auto qa = q1_sm[warp][0][g][lane], qb = q1_sm[warp][1][g][lane];
+        uint4 key = tile[0][time][(g * 4 + c) ^ ((time % 2) * 4)];
+        mma16(scores[j], qa.x, qb.x, qa.y, qb.y, key.x, key.y);
+        mma16(scores[j], qa.z, qb.z, qa.w, qb.w, key.z, key.w);
+      }
+    }
+    unsigned weights[2][2];
+    if (fast_norm)
+      normalize_tile<true>(scores, 0, c, 16, weights, peak1, mass1, accum1);
+    else
+      normalize_tile<false>(scores, k, c, end, weights, peak1, mass1, accum1);
+    apply_values(tile[1], 0, weights, accum1);
+  };
+
+  fetch(begin);
+  for (int k = begin; k < stop; k += 16) {
+    int stage = (k / 16) % 2;
+    int i = threadIdx.x / 16, d = threadIdx.x % 16;
+#pragma unroll
+    for (int which = 0; which < 2; ++which) {
+      auto [codes, params] = pending[which];
+      sm[stage][which][i][d ^ (which ? (i % 8) : ((i % 2) * 4))] = unpack8(codes, params);
+    }
+    if (k + 16 < stop) fetch(k + 16);
+    __syncthreads();
+    if (split < active0 - int(Tree) && k >= own_first0 && k < own_last0) {
+      if (Tree || split + 1 < active0)
+        tile0.update<false, true>(sm[stage], 0, 0, 16);
+      else
+        tile0.update(sm[stage], 0, k, end0);
+    }
+    if (split < active1 - int(Tree) && k >= own_first1 && k < own_last1)
+      update1(sm[stage], k, end1, Tree || split + 1 < active1);
+  }
+  if (t0 == safe0 && split < active0 - int(Tree)) tile0.store(partial, t0, offset, parts, split, kv);
+  if (t1 == safe1 && split < active1 - int(Tree)) {
+#pragma unroll
+    for (int i = 0; i < 2; ++i) {
+      int head = (t1 - offset) * Heads + kv * 16 + r + i * 8;
+      float* dst = partial_row(partial, head, parts, split, c, peak1[i], mass1[i]);
+#pragma unroll
+      for (int d = 0; d < 16; ++d) {
+        int index = d * 8 + c * 2;
+        *reinterpret_cast<float2*>(dst + index) = make_float2(accum1[d][i * 2], accum1[d][i * 2 + 1]);
+      }
+    }
+  }
+}
 // Once the local window is full, advancing by one query shifts each
 // 16-key tile by one slot. Stage the union of the overlapping reads.
 template <int W>
@@ -680,15 +794,14 @@ void attention(cudaStream_t s, const BF* q, BF* out, const int* start, Cache cac
   }
   int history = global ? bucket : std::min(Window, bucket);
   int parts = active_splits(history);
-  bool wide = bucket >= WidePrefill;
   size_t needed = staging_elements(bucket);
-  if (global && !paths && (n > MaxVerify || sparse.index) && parts > 1 &&
-      staging.size() >= needed + (wide ? 64 * StagedPartial : 0)) {
+  bool wide = bucket >= WidePrefill && staging.size() >= needed + 64 * StagedPartial;
+  if (global && !paths && (n > MaxVerify || sparse.index) && parts > 1 && staging.size() >= needed) {
     auto* data = reinterpret_cast<ExpandedTile*>(staging.data());
     // For short and medium prompts keep the partial outputs in L2.
     // For long prompts, raise reuse of each K/V read across more queries.
     int width = wide ? 8 : 4;
-    int step = std::max(16, 4096 / parts / width * width);
+    int step = std::max(16, 8192 / parts / width * width);
     if (wide) {
       partial = reinterpret_cast<float*>(staging.data() + needed);
       size_t rows = (staging.size() - needed) / StagedPartial;
@@ -715,24 +828,24 @@ void attention(cudaStream_t s, const BF* q, BF* out, const int* start, Cache cac
   }
   check(!sparse.index, "Insufficient sparse prefill workspace");
   // Avoid writing more partial rows than the L2 cache can retain for
-  // mid-length prompts. Long rows benefit more from sharing across 8 tokens.
-  int warps = global && bucket >= 196608 ? MaxWarps : 5120;
+  // mid-length prompts. Long rows benefit more from sharing across 8-16 tokens.
   bool shared = global && (paths ? (n >= 8 && bucket >= 16384) || (n == 4 && bucket >= 131072)
                                  : (n >= 3 && bucket >= 4096) || (n == 2 && bucket >= 131072));
   bool local_full = !global && !paths && n > MaxVerify && bucket - n + 1 >= Window;
+  bool use16 = shared && paths && n >= 16 && bucket > DefaultContext;
   // A captured graph can replay at any offset in its length bucket.
-  // Choose the eight-row path only when its padding is known on the host.
+  // Choose the eight-row aligned path only when its padding is known on the host.
   bool aligned = n % 8 == 0 && bucket % 8 == 0;
-  bool wide_group =
-      paths ? !branch && n >= 16 && bucket == MaxContext
-            : !dynamic_start && bucket >= 229376 && (n >= 128 || (n <= MaxVerify && aligned));
-  int width = !shared ? 1 : wide_group ? 8 : 4;
+  bool wide_group = !paths && !dynamic_start && bucket >= 229376 &&
+                    (n >= 128 || (n <= MaxVerify && aligned));
+  int width = !shared ? 1 : use16 ? 16 : wide_group ? 8 : 4;
+  int warps = use16 ? MaxWarps : (global && bucket >= 196608 ? 8192 : 5120);
   int step = warps / (2 * parts * width) * width;
   for (int off = 0; off < n;) {
     // Large prompt batches use the actual length, outside CUDA graphs.
     // Align once after a partial prefix hit. Repeating the same padding
     // on each chunk can double the work at the longest contexts.
-    int pad = !paths && width == 8 ? (bucket - n + off) % width : 0;
+    int pad = !paths && !use16 && width == 8 ? (bucket - n + off) % width : 0;
     int count = std::min(step - pad, n - off);
     dim3 grid(count, parts, 2);
     if (local_full) {
@@ -747,7 +860,9 @@ void attention(cudaStream_t s, const BF* q, BF* out, const int* start, Cache cac
       flash<true, true, true>
           <<<tail, 32, 0, tail_stream>>>(q, out, start, cache, parts, partial, off, paths);
       grid.x = (count + width - 1) / width;
-      if (width == 8)
+      if (use16)
+        cooperative2<true><<<grid, 256, 0, s>>>(q, start, cache, parts, partial, off, count, paths);
+      else if (width == 8)
         cooperative<8, true><<<grid, 256, 0, s>>>(q, start, cache, parts, partial, off, count, paths);
       else
         cooperative<4, true><<<grid, 128, 0, s>>>(q, start, cache, parts, partial, off, count, paths);
@@ -758,7 +873,9 @@ void attention(cudaStream_t s, const BF* q, BF* out, const int* start, Cache cac
       flash<false, true><<<grid, 32, 0, s>>>(q, out, start, cache, parts, partial, off, paths);
     else if (shared) {
       grid.x = (count + pad + width - 1) / width;
-      if (width == 8)
+      if (use16)
+        cooperative2<false><<<grid, 256, 0, s>>>(q, start, cache, parts, partial, off, count);
+      else if (width == 8)
         cooperative<8><<<grid, 256, 0, s>>>(q, start, cache, parts, partial, off, count);
       else
         cooperative<4><<<grid, 128, 0, s>>>(q, start, cache, parts, partial, off, count);

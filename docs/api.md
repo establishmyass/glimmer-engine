@@ -2,7 +2,7 @@
 
 Run `./run-glimmer.sh` in the project directory for a foreground server or `./run-glimmer.sh start` for a background server with a live log view. The server loads the model at startup and keeps it resident. The local API base is `http://127.0.0.1:8080/v1`. Use `glimmer` or `Muse-Glimmer-1.5-30B-INT4` as the model ID. The service accepts Chat Completions, text Completions and a stateless subset of Responses. It supports [up to four simultaneous text sessions](serving.md). Tools run in the calling harness. Embeddings and network fetching are unsupported.
 
-The default bind address is `0.0.0.0:8080`. For LAN clients use one of the IPv4 URLs printed at startup. HTTP is unencrypted and there is no authentication, including for engine controls. Use a trusted network or start with `--host 127.0.0.1` to limit access to this PC. Browser requests must be same-origin.
+The default bind address is `0.0.0.0:8080`. For LAN clients use one of the IPv4 URLs printed at startup or the machine's hostname. HTTP is unencrypted and there is no authentication, including for engine controls. Use a trusted network or start with `--host 127.0.0.1` to limit access to this PC. Persistent HTTP/1.1 Keep-Alive and permissive CORS headers are enabled.
 
 ## Python client
 
@@ -48,7 +48,7 @@ Send `Content-Type: application/json`. HTTP bodies are limited to 64 MiB, includ
 
 ## Responses and tool history
 
-Send a string or an array of input items with `store=false`. Include prior output items when returning function results. The API accepts user, developer, system and assistant messages, text and embedded image parts, function tools, `tool_choice` of `auto` or `none`, `reasoning.effort`, and `max_output_tokens`. The `text.format` JSON options add an instruction to the prompt and cannot enforce a schema. State references, server-managed tools, background jobs and automatic truncation are unsupported. The caller must verify tool names, arguments, permissions and outputs.
+Send a string or an array of input items. The server operates statelessly (ignoring `store=true` and reporting `store=false`). Include prior output items when returning function results. The API accepts user, developer, system and assistant messages, text and embedded image parts, function tools, `tool_choice` (`auto`, `none`, `required`, or a named function), `reasoning.effort`, and `max_output_tokens`. The `text.format` JSON options add an instruction to the prompt and cannot enforce a schema. State references, server-managed tools, and background jobs are unsupported. The caller must verify tool names, arguments, permissions and outputs.
 
 ```python
 from openai import OpenAI
@@ -139,7 +139,7 @@ Raw Completions round the eligible end down to an 8,192-token boundary after res
 | `stop` | String or list of up to 32 stop strings of 1 to 1,024 bytes each. A matched sequence is excluded from output. |
 | `draft` | `auto`, `on` or `off`. A server started with `--draft off` disables this feature. Turning it off per request skips proposals and keeps any already loaded assistant resident. |
 | `draft_nodes` | Zero selects a verification budget based on context, sampling and draft probabilities. Set 4, 8, 16 or 32 to choose a fixed candidate count, subject to batch and context space. This includes the anchor. The assistant can propose up to 15 more tokens on one path. |
-| `tools`, `tool_choice` | Function schemas with `auto` or `none`. The client decides whether to invoke a returned tool. |
+| `tools`, `tool_choice` | Function schemas with `auto`, `none`, `required`, or a named function object. The client decides whether to invoke a returned tool. |
 | `response_format` | `text`, `json_object` or `json_schema`. The schema is included in the model prompt. Validate the result in your application because decoding is unconstrained. |
 | `stream`, `stream_options.include_usage` | Stream server-sent events and optionally include usage and timings in the last event. |
 | `glimmer_events` | With streaming, emit extra progress objects for the local UI. Keep false for standard SDK streams. |

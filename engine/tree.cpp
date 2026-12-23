@@ -64,10 +64,10 @@ Tree::Tree(const Proposal& p, int anchor, int width, int max_depth, float temper
 // Use the same estimates for sizing a tree and for backing off on misses.
 float verification_ms(int position, int width) {
   float fraction = float(position) / MaxContext;
-  if (width <= 4) return 21.5f + 7.5f * fraction;
-  if (width <= 8) return 21.5f + 12.5f * fraction;
-  if (width <= 16) return 22.1f + 28.f * fraction;
-  return 23.5f + 56.f * fraction;
+  if (width <= 4) return 21.4f + 7.5f * fraction;
+  if (width <= 8) return 21.4f + 12.5f * fraction;
+  if (width <= 16) return 22.0f + 24.5f * fraction;
+  return 23.4f + 50.0f * fraction;
 }
 int Tree::preferred_width(int position, int width, bool greedy) const {
   if (position < 163840 || (width != 8 && width != 16)) return width;

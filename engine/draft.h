@@ -76,6 +76,8 @@ class Drafter {
   Buffer<Candidate> candidates_;
   Buffer<Proposal> device_;
   Buffer<int2> state_{1};
+  PinnedBuffer<int2> host_state_{1};
+  PinnedBuffer<Proposal> host_proposal_{1};
   Graph proposals_[2];
   int first_ = 0, committed_ = 0;
   void append(int start, int n, bool bulk);

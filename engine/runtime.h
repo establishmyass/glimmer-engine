@@ -129,13 +129,13 @@ class Runtime {
   std::span<const Choice> choices(int row = -1) const {
     if (row < 0) row = kept_ - 1;
     check(shortlist_ && row >= 0 && row < kept_, "No choices for this position");
-    return std::span(host_choices_).subspan(size_t(row) * shortlist_, shortlist_);
+    return host_choices_.span().subspan(size_t(row) * shortlist_, shortlist_);
   }
   bool has_choices() const { return shortlist_ > 0; }
   std::span<const Choice> separate(int row = -1) const {
     if (row < 0) row = kept_ - 1;
     check(row >= 0 && row < kept_, "Invalid choices row");
-    return std::span(host_separate_).subspan(size_t(row) * num_separate_, num_separate_);
+    return host_separate_.span().subspan(size_t(row) * num_separate_, num_separate_);
   }
   void enable_features();
   const BF* features() const { return features_.get(); }
@@ -153,6 +153,7 @@ class Runtime {
   Batcher* batcher_ = nullptr;
   int budget_rows_ = 0;
   size_t reserved_ = 0;
+  size_t free_vram() const;
   size_t available() const;
   bool decoding_ = false;
   int packed_steps_ = 0, peak_batch_ = 1, last_batch_ = 1;
@@ -186,6 +187,7 @@ class Runtime {
   Buffer<float> prompt_logits_, pending_logits_;
   Buffer<unsigned char> saved_window_;
   std::unique_ptr<unsigned char[]> host_window_;
+  std::string device_name_;
   RuntimeConfig cfg_;
   Stream s_;
   StreamBranch verification_;
@@ -200,16 +202,19 @@ class Runtime {
   mutable std::bitset<MaxLookup> packed_scores_;
   bool tried_pinned_ = false;
   int shortlist_ = 0;
-  std::vector<Choice> host_choices_;
+  PinnedBuffer<Choice> host_choices_;
   Buffer<Choice> choices_, intermediate_, separate_;
   Buffer<int> separate_ids_;
+  PinnedBuffer<int> host_separate_ids_;
   int num_separate_ = 0;
-  std::vector<Choice> host_separate_;
+  PinnedBuffer<Choice> host_separate_;
   Buffer<unsigned char> cache_;
   std::unique_ptr<GlobalPages> pages_;
   CacheBank kv_;
   Buffer<Branch> paths_;
+  PinnedBuffer<Branch> host_paths_;
   Buffer<int> input_;
+  PinnedBuffer<int> host_input_;
   std::shared_ptr<Buffer<BF>> staged_kv_;
   std::shared_ptr<ForwardBuffers> buffers_;
   // Optimized prompt blocks and the prefix already indexed in all

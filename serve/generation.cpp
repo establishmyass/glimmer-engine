@@ -82,7 +82,7 @@ int proposal_width(int position, int room, bool greedy, int active) {
   }
   // On the 4090 a short 32-row verification costs only slightly more
   // than 16 rows. As attention grows, the extra branches stop paying off.
-  if (active < 3 && room >= MaxVerify && position < (greedy ? 24576 : 8192)) return MaxVerify;
+  if (active < 3 && room >= MaxVerify && position < (greedy ? 65536 : 32768)) return MaxVerify;
   if (room >= BlockSize) return BlockSize;
   return std::min(8, room);
 }
@@ -575,7 +575,6 @@ Result Generator::run(const Json& req, bool chat, const Listener& sink) {
   } end_decode{engine};
   progress("generate", 0, wanted);
   auto emit = [&](int id) {
-    cancelled();
     sampler.observe(id);
     ++r.generated;
     auto bytes = turn.accept(id, tok.piece(id));
@@ -592,12 +591,20 @@ Result Generator::run(const Json& req, bool chat, const Listener& sink) {
   // rest of the block and reuse the sampled token as the next anchor.
   int anchor = sampler.next(engine);
   r.first_token_seconds = seconds(start);
-  int recent = 0, rounds = 0, resume = 0, cooldown = 32;
+  int recent = 0, rounds = 0, resume = 0;
   float equivalent = 0;
+  bool was_answering = turn.answering();
   draft::PromptLookup lookup;
   Repetition repetition;
   bool protect = r.prompt >= 8192 && wanted > 1536;
   while (!emit(anchor)) {
+    cancelled();
+    if (!was_answering && turn.answering()) {
+      resume = 0;
+      rounds = recent = 0;
+      equivalent = 0;
+    }
+    was_answering = turn.answering();
     // Pause only between committed steps, never inside a speculative tree.
     if (sink.share_point) sink.share_point();
     int left = wanted - r.generated;
@@ -695,17 +702,12 @@ Result Generator::run(const Json& req, bool chat, const Listener& sink) {
     if (!tree || mode != "auto") continue;
     recent += matched;
     // Estimate how many single-token passes the same GPU time would buy.
-    // An eight-row tree needs fewer matches than a sixteen-row tree. One
-    // unlucky streak should not disable drafting for an entire answer.
-    float direct = 16.4f + 4.6f * pos / MaxContext;
+    // Use a short probe pause rather than exponential blackouts so low-entropy
+    // spans immediately recover speculative speed.
+    float direct = 14.8f + 5.0f * pos / MaxContext;
     equivalent += draft::verification_ms(pos, width) / direct;
     if (++rounds == 12) {
-      if (recent + .5f < equivalent) {
-        resume = r.generated + cooldown;
-        cooldown = std::min(256, cooldown * 2);
-      } else {
-        cooldown = 32;
-      }
+      if (recent + 1.0f < equivalent) resume = r.generated + 16;
       rounds = recent = 0;
       equivalent = 0;
     }

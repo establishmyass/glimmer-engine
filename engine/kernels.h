@@ -25,7 +25,7 @@ struct CacheBank {
   Cache layers[Layers];
 };
 void gather_path(cudaStream_t, CacheBank, BF* features, int start, Branch selected);
-constexpr int MaxWarps = 8192;
+constexpr int MaxWarps = 16384;
 constexpr int PartialSize = Dim + 4;
 constexpr int Shortlist = 64, WideShortlist = 256;
 template <int K>
@@ -72,7 +72,7 @@ inline constexpr size_t fast_staging_elements(int n) {
   return size_t((n + 31) / 32) * 32 * (2 * Dim + sizeof(float)) / sizeof(BF);
 }
 inline constexpr int FastStart = 16384;
-inline constexpr int WidePrefill = 163840;
+inline constexpr int WidePrefill = 131072;
 // One query, one 16-head group, up to 512 partial outputs in FP32.
 inline constexpr size_t StagedPartial = 16ull * 512 * PartialSize * sizeof(float) / sizeof(BF);
 // Optional text prefill. Select representatives separately for each layer

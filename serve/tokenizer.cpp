@@ -51,6 +51,7 @@ size_t utf8_prefix(std::string_view s) {
 }
 struct Tokenizer::Pattern {
   bool word_breaks = false;
+  bool has_jit = false;
   pcre2_code* regex = nullptr;
   ~Pattern() {
     if (regex) pcre2_code_free(regex);
@@ -75,7 +76,7 @@ Tokenizer::Tokenizer(const fs::path& root) : pattern_(std::make_unique<Pattern>(
   pattern_->regex = pcre2_compile(reinterpret_cast<PCRE2_SPTR>(regex.data()), regex.size(),
                                   PCRE2_UTF | PCRE2_UCP, &err, &offset, nullptr);
   check(pattern_->regex, "Unable to compile tokenizer split pattern");
-  pcre2_jit_compile(pattern_->regex, PCRE2_JIT_COMPLETE);
+  pattern_->has_jit = pcre2_jit_compile(pattern_->regex, PCRE2_JIT_COMPLETE) == 0;
   ids_.reserve(Bos);
   for (const auto& [text, value] : model["vocab"].items()) {
     int id = value.get<int>();
@@ -106,6 +107,10 @@ Tokenizer::Tokenizer(const fs::path& root) : pattern_(std::make_unique<Pattern>(
 }
 void Tokenizer::bpe(std::string_view word, Tokens& out) const {
   if (word.empty()) return;
+  if (word.size() == 1) {
+    out.push_back(bytes_[static_cast<unsigned char>(word[0])]);
+    return;
+  }
   if (auto it = ids_.find(word); it != ids_.end()) {
     out.push_back(it->second);
     return;
@@ -120,20 +125,31 @@ void Tokenizer::bpe(std::string_view word, Tokens& out) const {
     uint64_t key;
     bool operator<(const Candidate& b) const { return rank == b.rank ? pos > b.pos : rank > b.rank; }
   };
-  int n = word.size();
-  std::vector<Symbol> nodes(n);
-  std::priority_queue<Candidate> candidates;
+  struct Scratch {
+    std::vector<Symbol> nodes;
+    std::vector<Candidate> heap;
+  };
+  thread_local Scratch scratch;
+  auto& nodes = scratch.nodes;
+  auto& heap = scratch.heap;
+  int n = int(word.size());
+  nodes.resize(n);
+  heap.clear();
   auto insert = [&](int p) {
     if (p < 0 || nodes[p].next >= n) return;
     uint64_t key = pair_key(nodes[p].id, nodes[nodes[p].next].id);
     auto it = merges_.find(key);
-    if (it != merges_.end()) candidates.push({it->second.rank, p, it->second.result, key});
+    if (it != merges_.end()) {
+      heap.push_back({it->second.rank, p, it->second.result, key});
+      std::push_heap(heap.begin(), heap.end());
+    }
   };
-  for (int i = 0; i < n; ++i) nodes[i] = {bytes_[(unsigned char)word[i]], i - 1, i + 1};
+  for (int i = 0; i < n; ++i) nodes[i] = {bytes_[static_cast<unsigned char>(word[i])], i - 1, i + 1};
   for (int i = 0; i < n - 1; ++i) insert(i);
-  while (!candidates.empty()) {
-    auto top = candidates.top();
-    candidates.pop();
+  while (!heap.empty()) {
+    std::pop_heap(heap.begin(), heap.end());
+    auto top = heap.back();
+    heap.pop_back();
     auto& left = nodes[top.pos];
     if (left.next == n || left.id < 0) continue;
     auto& right = nodes[left.next];
@@ -190,20 +206,54 @@ Tokens Tokenizer::encode(std::string_view text, bool recognize_special, bool add
 }
 Tokens Tokenizer::encode_part(std::string_view text, bool recognize_special, bool add_bos) const {
   Tokens result;
+  result.reserve(text.size() / 3 + 16);
   if (add_bos) result.push_back(Bos);
-  std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)> match(
-      pcre2_match_data_create_from_pattern(pattern_->regex, nullptr), pcre2_match_data_free);
-  check(bool(match), "Cannot allocate tokenizer match state");
+  struct MatchCache {
+    const pcre2_code* owner = nullptr;
+    pcre2_match_data* match = nullptr;
+    pcre2_match_context* ctx = nullptr;
+    pcre2_jit_stack* stack = nullptr;
+    ~MatchCache() {
+      if (match) pcre2_match_data_free(match);
+      if (ctx) pcre2_match_context_free(ctx);
+      if (stack) pcre2_jit_stack_free(stack);
+    }
+    void ensure(const pcre2_code* code, bool jit) {
+      if (!ctx) {
+        ctx = pcre2_match_context_create(nullptr);
+        check(bool(ctx), "Cannot allocate tokenizer match context");
+        if (jit) {
+          stack = pcre2_jit_stack_create(32768, 1048576, nullptr);
+          if (stack) pcre2_jit_stack_assign(ctx, nullptr, stack);
+        }
+      }
+      if (owner != code || !match) {
+        if (match) pcre2_match_data_free(match);
+        match = pcre2_match_data_create_from_pattern(code, nullptr);
+        check(bool(match), "Cannot allocate tokenizer match state");
+        owner = code;
+      }
+    }
+  };
+  thread_local MatchCache cache;
+  cache.ensure(pattern_->regex, pattern_->has_jit);
+  auto* match = cache.match;
+  auto* ctx = cache.ctx;
+  const bool use_jit = pattern_->has_jit;
   auto ordinary = [&](std::string_view part) {
-    for (size_t off = 0; off < part.size();) {
-      int rc = pcre2_match(pattern_->regex, reinterpret_cast<PCRE2_SPTR>(part.data()), part.size(), off,
-                           off ? PCRE2_NO_UTF_CHECK : 0, match.get(), nullptr);
+    if (part.empty()) return;
+    const auto* ptr = reinterpret_cast<PCRE2_SPTR>(part.data());
+    const size_t len = part.size();
+    for (size_t off = 0; off < len;) {
+      int rc = (off && use_jit)
+                   ? pcre2_jit_match(pattern_->regex, ptr, len, off, PCRE2_NO_UTF_CHECK, match, ctx)
+                   : pcre2_match(pattern_->regex, ptr, len, off, off ? PCRE2_NO_UTF_CHECK : 0, match, ctx);
       if (rc == PCRE2_ERROR_NOMATCH) {
         bpe(part.substr(off), result);
         break;
       }
       check(rc > 0, "Tokenizer split failed. Check UTF-8 encoding and input size");
-      auto* pos = pcre2_get_ovector_pointer(match.get());
+      auto* pos = pcre2_get_ovector_pointer(match);
       check(pos[1] > off, "Empty tokenizer match");
       if (pos[0] > off) bpe(part.substr(off, pos[0] - off), result);
       bpe(part.substr(pos[0], pos[1] - pos[0]), result);

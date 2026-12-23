@@ -10,12 +10,15 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <condition_variable>
 #include <cstring>
 #include <ctime>
-#include <future>
+#include <deque>
 #include <iostream>
+#include <mutex>
 #include <optional>
 #include <syncstream>
+#include <thread>
 
 #include "http.h"
 #include "pool.h"
@@ -123,10 +126,17 @@ class Server {
       ticket.reserve(prefix, prompt, limit, sink.cancel);
     };
     auto last_report = Clock::now();
+    int last_published = -1;
     sink.progress = [&](std::string_view stage, int n, int limit) {
       // Only publish committed prompt positions. The verification tree
       // temporarily moves the live cursor past the last accepted token.
-      if (stage == "prompt" || (stage == "generate" && !n)) ticket.publish(stage == "generate");
+      if (stage == "generate" && !n) {
+        ticket.publish(true);
+      } else if (stage == "prompt" &&
+                 (last_published < 0 || n == limit || n - last_published >= 1024)) {
+        ticket.publish(false);
+        last_published = n;
+      }
       if (seconds(last_report) >= 5) {
         std::osyncstream(std::cerr) << id << "  " << stage << " " << n << "/" << limit << '\n';
         last_report = Clock::now();
@@ -218,6 +228,10 @@ class Server {
                                 << result.peak_batch << "\n";
   }
   void route(Client& c, Request& r) {
+    if (r.options) {
+      c.no_content();
+      return;
+    }
     if (r.path.starts_with("/v1/") && r.path.ends_with('/')) r.path.pop_back();
     if (!r.post) {
       if (r.path == "/health" || r.path == "/api/status" || r.path == "/healthz") {
@@ -290,41 +304,47 @@ class Server {
   void release_if_idle() { pool.release_if_idle(); }
   void handle(int fd) {
     Client c(fd);
-    std::string target = "request headers";
-    auto fail = [&](int code, std::string_view msg) {
-      std::osyncstream(std::cerr) << "HTTP " << code << "  " << target
-                                  << (msg == "Unknown route" ? "  unknown route"
-                                      : code == 404          ? "  unknown model"
-                                      : code == 429          ? "  queue full"
-                                                             : "")
-                                  << '\n';
-      if (!c.sent())
-        c.json(error(code, msg), code);
-      else {
-        c.event(error(code, msg));
-        c.end_stream();
+    for (int requests = 0;; ++requests) {
+      if (requests && (!c.persistent() || !c.wait_readable(30000, stopping))) break;
+      std::string target = "request headers";
+      auto fail = [&](int code, std::string_view msg) {
+        std::osyncstream(std::cerr) << "HTTP " << code << "  " << target
+                                    << (msg == "Unknown route" ? "  unknown route"
+                                        : code == 404          ? "  unknown model"
+                                        : code == 429          ? "  queue full"
+                                                               : "")
+                                    << '\n';
+        if (!c.sent()) {
+          if (code == 400 || code == 413) c.close_connection();
+          c.json(error(code, msg), code);
+        } else {
+          c.event(error(code, msg));
+          c.end_stream();
+          c.close_connection();
+        }
+      };
+      try {
+        auto r = c.read();
+        // Exclude query strings, request bodies, identifiers and arbitrary
+        // binary bytes. A missing endpoint is actionable in a harness log.
+        auto path = r.path.substr(0, 128);
+        for (char& ch : path)
+          if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '/' || ch == '-' || ch == '_' ||
+                ch == '.'))
+            ch = '_';
+        target = (r.options ? "OPTIONS " : r.post ? "POST " : "GET ") + path;
+        route(c, r);
+      } catch (const Cancelled&) {
+        return;
+      } catch (const HttpError& e) {
+        fail(e.code, e.what());
+      } catch (const std::bad_alloc&) {
+        c.close_connection();
+        fail(500, "Server memory exhausted");
+      } catch (const std::exception& e) {
+        std::string_view msg = e.what();
+        fail(msg.find("cuda") != msg.npos ? 500 : 400, msg);
       }
-    };
-    try {
-      auto r = c.read();
-      // Exclude query strings, request bodies, identifiers and arbitrary
-      // binary bytes. A missing endpoint is actionable in a harness log.
-      auto path = r.path.substr(0, 128);
-      for (char& ch : path)
-        if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '/' || ch == '-' || ch == '_' ||
-              ch == '.'))
-          ch = '_';
-      target = (r.post ? "POST " : "GET ") + path;
-      route(c, r);
-    } catch (const Cancelled&) {
-      return;
-    } catch (const HttpError& e) {
-      fail(e.code, e.what());
-    } catch (const std::bad_alloc&) {
-      fail(500, "Server memory exhausted");
-    } catch (const std::exception& e) {
-      std::string_view msg = e.what();
-      fail(msg.find("cuda") != msg.npos ? 500 : 400, msg);
     }
   }
 };
@@ -383,29 +403,73 @@ int serve(RuntimeConfig cfg, const Tokenizer& tok, const ServerOptions& options,
   if (!options.lazy) server.warmup();
   std::cerr << (options.lazy ? "Glimmer ready. Model loads on first request.\n" : "Glimmer ready.\n");
   print_urls(options);
-  std::vector<std::future<void>> workers;
+  const size_t pool_size = size_t(std::max(16, options.parallel + options.queue_limit + 8));
+  std::mutex queue_lock;
+  std::condition_variable queue_cv;
+  std::deque<int> pending_fds;
+  size_t active_conns = 0;
+  bool shutting_down = false;
+  std::vector<std::thread> workers;
+  workers.reserve(pool_size);
+  for (size_t i = 0; i < pool_size; ++i) {
+    workers.emplace_back([&] {
+      for (;;) {
+        int fd = -1;
+        {
+          std::unique_lock guard(queue_lock);
+          queue_cv.wait(guard, [&] { return shutting_down || !pending_fds.empty(); });
+          if (shutting_down && pending_fds.empty()) return;
+          fd = pending_fds.front();
+          pending_fds.pop_front();
+          ++active_conns;
+        }
+        try {
+          server.handle(fd);
+        } catch (const Cancelled&) {
+        } catch (const std::exception& e) {
+          std::cerr << "Connection error: " << e.what() << '\n';
+        }
+        std::lock_guard guard(queue_lock);
+        --active_conns;
+      }
+    });
+  }
+  struct PoolGuard {
+    std::mutex& lock;
+    std::condition_variable& cv;
+    std::deque<int>& fds;
+    bool& done;
+    std::vector<std::thread>& threads;
+    ~PoolGuard() {
+      {
+        std::lock_guard guard(lock);
+        done = true;
+        for (int fd : fds) close(fd);
+        fds.clear();
+      }
+      cv.notify_all();
+      for (auto& t : threads)
+        if (t.joinable()) t.join();
+    }
+  } pool_guard{queue_lock, queue_cv, pending_fds, shutting_down, workers};
   while (!stop()) {
     pollfd f{listener, POLLIN, 0};
     int ready = poll(&f, 1, 200);
     if (ready < 0 && errno == EINTR) continue;
     if (ready < 0) throw std::runtime_error("Socket polling failed");
-    std::erase_if(workers, [](auto& job) { return job.wait_for(0ms) == std::future_status::ready; });
     server.release_if_idle();
     if (ready == 0) continue;
     int fd = accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
     if (fd < 0) continue;
-    if (workers.size() >= size_t(std::max(12, options.parallel + options.queue_limit + 4))) {
-      close(fd);
-      continue;
-    }
-    workers.push_back(std::async(std::launch::async, [&, fd] {
-      try {
-        server.handle(fd);
-      } catch (const Cancelled&) {
-      } catch (const std::exception& e) {
-        std::cerr << "Connection error: " << e.what() << '\n';
+    {
+      std::lock_guard guard(queue_lock);
+      if (active_conns + pending_fds.size() >= pool_size * 2) {
+        close(fd);
+        continue;
       }
-    }));
+      pending_fds.push_back(fd);
+    }
+    queue_cv.notify_one();
   }
   std::cerr << "Stopping Glimmer.\n";
   return 0;
